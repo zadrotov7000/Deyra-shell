@@ -42,10 +42,25 @@ jobs:
           components: rustfmt
       - name: Validate shell scripts
         run: |
-          bash -n install.sh scripts/select-wallpaper scripts/build-wallpaper-gallery scripts/check-dependencies scripts/install-dependencies scripts/tqq-dashboard scripts/tqq-region scripts/tqq-lock-screen
+          for script in install.sh scripts/installer-ui scripts/select-wallpaper scripts/build-wallpaper-gallery scripts/check-dependencies scripts/install-dependencies scripts/tqq-dashboard scripts/tqq-region scripts/tqq-lock-screen scripts/install-hyprland scripts/tqq-layout; do bash -n "$script" || exit 1; done
+      - name: Smoke test installer UI
+        run: |
+          source scripts/installer-ui
+          BRAND="Deyra Shell" EDITION="TEST" installer_banner
+          BRAND="Deyra Shell" progress_render 0 "Starting"
+          BRAND="Deyra Shell" progress_render 100 "Done"
       - name: Validate Python scripts
         run: |
-          python3 -m py_compile scripts/integrate-niri.py scripts/tqq-system scripts/tqq-wallpapers scripts/tqq-rice-updater scripts/tqq-system-updater
+          python3 -m py_compile scripts/integrate-niri.py scripts/tqq-system scripts/tqq-wallpapers scripts/tqq-rice-updater scripts/tqq-system-updater scripts/deyra-compositor
+      - name: Test experimental Hyprland include generation
+        run: |
+          tmp="$(mktemp -d)"
+          mkdir -p "$tmp/config/hypr"
+          printf '# user config\n' > "$tmp/config/hypr/hyprland.conf"
+          bash scripts/install-hyprland "$tmp/config" "$tmp/bin" "$tmp/backup"
+          grep -q 'tqq-launcher' "$tmp/config/hypr/deyra-shell.conf"
+          grep -q 'hl.bind' "$tmp/config/hypr/deyra-shell.lua"
+          test "$(cat "$tmp/config/hypr/hyprland.conf")" = '# user config'
       - name: Validate JSON configs
         run: |
           python3 -c 'import json; json.load(open("config/waybar/config"))'
