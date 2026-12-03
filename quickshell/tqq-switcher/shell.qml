@@ -51,7 +51,7 @@ PanelWindow {
         finished = true;
         const entry = selectedWindow();
         if (entry && entry.id !== undefined)
-            Quickshell.execDetached(["niri", "msg", "action", "focus-window", "--id", String(entry.id)]);
+            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/deyra-compositor", "msg", "action", "focus-window", "--id", String(entry.id)]);
         Qt.quit();
     }
     function closeWithoutSwitch() {
@@ -114,7 +114,7 @@ PanelWindow {
 
     Process {
         id: windowsProcess
-        command: ["niri", "msg", "--json", "windows"]
+        command: [Quickshell.env("HOME") + "/.local/bin/deyra-compositor", "msg", "--json", "windows"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -122,7 +122,7 @@ PanelWindow {
                     const payload = response.Ok || response.ok || response;
                     const list = payload.Windows || payload.windows || payload;
                     if (!Array.isArray(list))
-                        throw new Error("Niri returned an unknown windows response");
+                        throw new Error("Compositor returned an unknown windows response");
                     root.windows = list.filter(function(item) { return item && item.id !== undefined; });
                     const focused = root.windows.findIndex(function(item) { return item.is_focused; });
                     const direction = Quickshell.env("TQQ_SWITCH_DIRECTION") === "previous" ? -1 : 1;
@@ -134,7 +134,7 @@ PanelWindow {
                     else if (root.commitPending) root.commitSelection();
                     else openAnimation.start();
                 } catch (error) {
-                    console.warn("TQQ switcher: could not parse Niri windows:", error);
+                    console.warn("TQQ switcher: could not parse compositor windows:", error);
                     root.loading = false;
                     Qt.quit();
                 }

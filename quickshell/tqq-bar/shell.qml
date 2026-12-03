@@ -312,7 +312,7 @@ PanelWindow {
     Timer { id: layoutRetry; interval: 3000; onTriggered: layoutStream.running = true }
     Process {
         id: workspaceStream
-        command: ["niri", "msg", "--json", "event-stream"]
+        command: [Quickshell.env("HOME") + "/.local/bin/deyra-compositor", "msg", "--json", "event-stream"]
         stdout: SplitParser { onRead: function(line) { root.workspaceEvent(line); } }
         onExited: workspaceRetry.restart()
     }
@@ -404,7 +404,7 @@ PanelWindow {
                     radius: 11
                     color: modelData.is_focused ? Qt.alpha(root.primary, 0.30) : "transparent"
                     BarText { anchors.centerIn: parent; text: modelData.is_active ? "●" : "○"; opacity: modelData.is_active ? 1 : 0.6 }
-                    MouseArea { anchors.fill: parent; onClicked: root.run(["niri","msg","action","focus-workspace",String(modelData.idx)]) }
+                    MouseArea { anchors.fill: parent; onClicked: root.run([Quickshell.env("HOME") + "/.local/bin/deyra-compositor", "msg","action","focus-workspace",String(modelData.idx)]) }
                 }
             }
         }
@@ -458,7 +458,7 @@ PanelWindow {
     } }
     Component { id: language; Island {
         hint: root.layoutText + " · Click to switch layout"
-        onClicked: root.run(["niri","msg","action","switch-layout","next"])
+        onClicked: root.run([Quickshell.env("HOME") + "/.local/bin/deyra-compositor", "msg","action","switch-layout","next"])
         content: [
             Text { text: root.layoutFlag; font.family: "Noto Color Emoji"; font.pixelSize: 15 },
             BarText { text: root.compactLayout; elide: Text.ElideRight; Layout.maximumWidth: 90 }

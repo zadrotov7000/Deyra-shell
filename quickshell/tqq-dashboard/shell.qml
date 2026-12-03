@@ -587,7 +587,7 @@ PanelWindow {
                 onClicked: {
                     powerPopup.close();
                     root.closePanel();
-                    Quickshell.execDetached(["niri", "msg", "action", "quit"]);
+                    Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/deyra-compositor", "msg", "action", "quit"]);
                 }
             }
             TqqButton {
@@ -914,7 +914,7 @@ PanelWindow {
 
     TqqDialog {
         id: riceUpdateConfirm
-        title: "Update TQQ Rice?"
+        title: "Update Deyra Shell?"
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
         contentItem: Text {
@@ -1794,7 +1794,7 @@ PanelWindow {
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: 1
                                     font.family: "Space Grotesk"
-                                    text: "RICE UPDATER"
+                                    text: "SHELL UPDATER"
                                     color: root.accent
                                     font.bold: true
                                     font.pixelSize: 12

@@ -3,7 +3,12 @@ set -u
 
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
-required=(niri fastfetch starship flock dunst dunstctl waybar nm-applet blueman-applet fc-list fc-cache matugen quickshell playerctl wpctl pavucontrol nmcli blueman-manager bluetoothctl brightnessctl curl python3 cargo rustc pkg-config pgrep pkill)
+required=(fastfetch starship flock dunst dunstctl waybar nm-applet blueman-applet fc-list fc-cache matugen quickshell playerctl wpctl pavucontrol nmcli blueman-manager bluetoothctl brightnessctl curl python3 cargo rustc pkg-config pgrep pkill)
+if [[ "${DEYRA_COMPOSITOR:-}" == hyprland || ( -z "${DEYRA_COMPOSITOR:-}" && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ) ]]; then
+    required+=(Hyprland hyprctl)
+else
+    required+=(niri)
+fi
 missing=()
 for command_name in "${required[@]}"; do
     command -v "$command_name" >/dev/null 2>&1 || missing+=("$command_name")
@@ -43,7 +48,7 @@ if ! command -v powerprofilesctl >/dev/null 2>&1; then
 fi
 
 if ((${#missing[@]} == 0)); then
-    echo "All required TQQ rice commands are available."
+    echo "All required Deyra Shell commands are available."
     exit 0
 fi
 

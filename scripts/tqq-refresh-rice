@@ -9,7 +9,7 @@ config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 matugen_config="$config_home/matugen/config.toml"
 
 notify() {
-    command -v notify-send >/dev/null 2>&1 && notify-send "TQQ Niri rice" "$1" || true
+    command -v notify-send >/dev/null 2>&1 && notify-send "Deyra Shell" "$1" || true
 }
 
 mkdir -p "$state_home"
@@ -50,7 +50,7 @@ fi
 
 # Update the Niri border include from the same Matugen colors.
 # One Rust process per palette refresh; no permanently running daemon.
-if [[ -x "$HOME/.local/bin/tqq-windowfx" ]]; then
+if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" && -x "$HOME/.local/bin/tqq-windowfx" ]]; then
     if ! "$HOME/.local/bin/tqq-windowfx" "$config_home/waybar/colors.css" "$config_home/niri/tqq-windowfx.kdl"; then
         notify "Window borders could not be recolored. Check Matugen palette."
     fi

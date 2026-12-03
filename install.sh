@@ -10,6 +10,7 @@ STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 BACKUP="$STATE_HOME/tqq-niri-rice/backups/$(date +%Y%m%d-%H%M%S)"
 INSTALL_DEPS=0
 SKIP_DEPS=0
+COMPOSITOR=""
 BRAND="Deyra Shell"
 EDITION="DESKTOP INSTALLER"
 source "$ROOT/scripts/installer-ui"
@@ -20,7 +21,7 @@ fi
 
 usage() {
     cat <<'USAGE'
-Usage: ./install.sh [--install-deps | --skip-deps]
+Usage: ./install.sh [--install-deps | --skip-deps] [--niri | --hyprland]
 
   --install-deps  Install missing system dependencies using the distro package manager.
   --skip-deps     Skip the dependency prompt and print the checker command.
@@ -81,6 +82,8 @@ PYCHECK
 
 for arg in "$@"; do
     case "$arg" in
+        --niri) COMPOSITOR=niri ;;
+        --hyprland) COMPOSITOR=hyprland ;;
         --install-deps) INSTALL_DEPS=1 ;;
         --skip-deps) SKIP_DEPS=1 ;;
         -h|--help) usage; exit 0 ;;
@@ -89,11 +92,37 @@ for arg in "$@"; do
 done
 
 installer_banner
-printf '   Target: Niri\n\n' >&2
+if [[ -z "$COMPOSITOR" ]]; then
+    default=niri
+    if [[ -s "$STATE_HOME/tqq-niri-rice/installed-compositor" && ! -t 0 ]]; then
+        read -r default < "$STATE_HOME/tqq-niri-rice/installed-compositor" || default=niri
+    elif [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then default=hyprland
+    fi
+    [[ "$default" == niri || "$default" == hyprland ]] || default=niri
+    if [[ -t 0 ]]; then
+        printf '   1  Niri      · existing integration\n   2  Hyprland  · experimental integration\n\n' >&2
+        read -r -p "   Select compositor [1/2, default $default]: " answer || exit 1
+        case "$answer" in
+            1|niri) COMPOSITOR=niri ;;
+            2|hyprland) COMPOSITOR=hyprland ;;
+            "") COMPOSITOR="$default" ;;
+            *) echo "Invalid selection." >&2; exit 2 ;;
+        esac
+    else
+        COMPOSITOR="$default"
+    fi
+fi
+export DEYRA_COMPOSITOR="$COMPOSITOR"
+if [[ "$COMPOSITOR" == hyprland ]]; then
+    command -v Hyprland >/dev/null && command -v hyprctl >/dev/null || { echo "Install Hyprland first, then rerun the installer." >&2; exit 1; }
+    if [[ ! -s "$CONFIG_HOME/hypr/hyprland.lua" && ! -s "$CONFIG_HOME/hypr/hyprland.conf" ]]; then
+        echo "Start Hyprland once to create its default configuration." >&2; exit 1
+    fi
+fi
 # Niri creates a complete example config when it first starts.
 # Avoid creating a nearly empty TQQ-only config before that happens.
 EXISTING_NIRI_CONFIG="$CONFIG_HOME/niri/config.kdl"
-if [[ ! -s "$EXISTING_NIRI_CONFIG" ]]; then
+if [[ "$COMPOSITOR" == niri && ! -s "$EXISTING_NIRI_CONFIG" ]]; then
     echo "No Niri config found at $EXISTING_NIRI_CONFIG." >&2
     echo "Start Niri once to generate its complete default config, then rerun the installer." >&2
     echo "For Niri v26.04, use scripts/restore-niri-default to recover the full config with TQQ." >&2
@@ -289,6 +318,8 @@ install -m 0755 "$ROOT/scripts/integrate-niri.py" "$LOCAL_BIN/integrate-niri.py"
 "$LOCAL_BIN/tqq-bar-settings" init
 progress_mark 85 "Installing launchers"
 
+install -m 0755 "$ROOT/scripts/deyra-compositor" "$LOCAL_BIN/deyra-compositor"
+if [[ "$COMPOSITOR" == niri ]]; then
 NIRI_CONFIG="$CONFIG_HOME/niri/config.kdl"
 NIRI_CONFIG_BACKED_UP=0
 mkdir -p "$CONFIG_HOME/niri" "$BACKUP/config/niri"
@@ -356,6 +387,10 @@ if ! bash "$ROOT/scripts/apply-stationary-wallpaper"; then
     echo "Warning: stationary wallpaper could not be enabled; existing config preserved." >&2
 fi
 
+else
+    bash "$ROOT/scripts/install-hyprland" "$CONFIG_HOME" "$LOCAL_BIN" "$BACKUP"
+    progress_mark 91 "Preparing Hyprland configuration (experimental)"
+fi
 # Seed the first wallpaper only if the user has not selected one before.
 STATE_FILE="$STATE_HOME/tqq-niri-rice/current-wallpaper"
 if [[ ! -s "$STATE_FILE" ]]; then
@@ -372,7 +407,7 @@ if ! bash "$ROOT/scripts/setup-starship"; then
 fi
 progress_mark 95 "Configuring desktop services"
 
-if [[ -s "$STATE_FILE" ]]; then
+if [[ -s "$STATE_FILE" && ( "$COMPOSITOR" == niri && -n "${NIRI_SOCKET:-}" || "$COMPOSITOR" == hyprland && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ) ]]; then
     if ! progress_run 98 "Applying wallpaper" "$LOCAL_BIN/select-wallpaper" --restore; then
         echo "Warning: saved wallpaper could not be applied. Check awww/swaybg." >&2
     fi
@@ -381,6 +416,8 @@ if [[ -s "$STATE_FILE" ]]; then
     fi
 fi
 
+mkdir -p "$STATE_HOME/tqq-niri-rice"
+printf '%s\n' "$COMPOSITOR" > "$STATE_HOME/tqq-niri-rice/installed-compositor"
 # Record the checkout and installed commit only after successful installation.
 if command -v git >/dev/null 2>&1 && [[ "$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null || true)" == "$ROOT" ]]; then
     printf '%s\n' "$ROOT" > "$STATE_HOME/tqq-niri-rice/update-source"
@@ -391,7 +428,7 @@ progress_mark 100 "Installation complete"
 progress_finish
 trap - EXIT
 
-echo "$BRAND installed. Dashboard: $LOCAL_BIN/tqq-dashboard (Super+Shift+Space)."
+echo "$BRAND installed for $COMPOSITOR. Dashboard: $LOCAL_BIN/tqq-dashboard (Super+Shift+Space)."
 echo "Backup: $BACKUP"
 echo "Installation log: $INSTALL_LOG"
 echo "Run $LOCAL_BIN/check-dependencies to check required commands."

@@ -12,7 +12,7 @@ needs_wallpaper_backend() {
 
 # Verify Nerd Font glyphs and tray applets too, not only basic executables.
 if "$CHECK" && command -v powerprofilesctl >/dev/null 2>&1; then
-    echo "Required TQQ rice dependencies and desktop icons are already installed."
+    echo "Required Deyra Shell dependencies and desktop icons are already installed."
     exit 0
 fi
 

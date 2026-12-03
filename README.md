@@ -1,5 +1,7 @@
 # Deyra Shell
 
+The terminal installer offers Niri and experimental Hyprland integration. Install your compositor and start it once before running `./install.sh`. Use `--niri` or `--hyprland` to select explicitly. Hyprland generates separate `deyra-shell.lua` and `deyra-shell.conf` includes; review conflicting binds, then enable the appropriate include as printed by the installer and restart Hyprland. Niri-specific window effects and native blur are not ported. Hyprland runtime compatibility is not yet verified.
+
 A lightweight, customizable Wayland desktop shell for Niri, inspired by *The Quintessential Quintuplets*. Built around Quickshell and Rust, with animated panels, wallpaper-driven colors and a compact interface designed with low-end laptops in mind.
 
 **Niri · Quickshell / QML · C · Rust · GTK4 · Matugen · Dunst**
