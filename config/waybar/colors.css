@@ -1,0 +1,9 @@
+/* Starter palette; Matugen replaces this file after the first wallpaper selection. */
+@define-color background #111827;
+@define-color foreground #e5e7eb;
+@define-color surface #1f2937;
+@define-color primary #60a5fa;
+@define-color on_primary #0b1220;
+@define-color secondary #f472b6;
+@define-color tertiary #a78bfa;
+@define-color error #f87171;

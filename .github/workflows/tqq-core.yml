@@ -1,0 +1,21 @@
+name: TQQ Core
+on:
+  push:
+    paths:
+      - 'tqq-core/**'
+      - 'scripts/build-core'
+      - '.github/workflows/tqq-core.yml'
+  pull_request:
+    paths:
+      - 'tqq-core/**'
+      - 'scripts/build-core'
+      - '.github/workflows/tqq-core.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --manifest-path tqq-core/Cargo.toml
+      - run: bash scripts/build-core "$RUNNER_TEMP/tqq-core"

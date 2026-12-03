@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Update lock screen and Control Center only. No Niri or system package edits.
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+LOCAL_BIN="$HOME/.local/bin"
+STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}/tqq-niri-rice"
+BACKUP="$STATE_HOME/backups/lock-screen-$(date +%Y%m%d-%H%M%S)-$$"
+
+mkdir -p "$BACKUP" "$LOCAL_BIN"
+chmod 700 "$BACKUP"
+
+bash -n "$ROOT/scripts/tqq-lock-screen"
+bash -n "$ROOT/scripts/tqq-avatar"
+python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$ROOT/scripts/tqq-system-updater"
+python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$ROOT/scripts/tqq-rice-updater"
+stage="$(mktemp -d "$STATE_HOME/core-build.XXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+bash "$ROOT/scripts/build-core" "$stage/tqq-core"
+bash "$ROOT/scripts/build-system-status" "$stage/tqq-system-status"
+
+for panel in tqq-lock tqq-dashboard; do
+    source="$ROOT/quickshell/$panel/shell.qml"
+    target_dir="$CONFIG_HOME/quickshell/$panel"
+    target="$target_dir/shell.qml"
+    if [[ ! -s "$source" || -L "$target" ]]; then
+        echo "Missing source or symlink-managed target: $target" >&2
+        exit 1
+    fi
+done
+if [[ -L "$LOCAL_BIN/tqq-avatar" || -L "$LOCAL_BIN/tqq-lock-screen" || -L "$LOCAL_BIN/tqq-core" || -L "$LOCAL_BIN/tqq-rice-updater" || -L "$LOCAL_BIN/tqq-system-updater" || -L "$LOCAL_BIN/tqq-system-status" ]]; then
+    echo "A TQQ launcher is symlink-managed; refusing to overwrite it." >&2
+    exit 1
+fi
+
+for panel in tqq-lock tqq-dashboard; do
+    source="$ROOT/quickshell/$panel/shell.qml"
+    target_dir="$CONFIG_HOME/quickshell/$panel"
+    mkdir -p "$target_dir"
+    if [[ -f "$target_dir/shell.qml" ]]; then
+        cp -p -- "$target_dir/shell.qml" "$BACKUP/$panel-shell.qml"
+    fi
+    install -m 0644 -- "$source" "$target_dir/shell.qml"
+done
+if [[ -f "$LOCAL_BIN/tqq-avatar" ]]; then
+    cp -p -- "$LOCAL_BIN/tqq-avatar" "$BACKUP/tqq-avatar"
+fi
+if [[ -f "$LOCAL_BIN/tqq-core" ]]; then cp -p "$LOCAL_BIN/tqq-core" "$BACKUP/tqq-core"; fi
+# Replace atomically, since the current bar may still have the old ELF open.
+mv -fT -- "$stage/tqq-core" "$LOCAL_BIN/tqq-core"
+if [[ -f "$LOCAL_BIN/tqq-system-status" ]]; then cp -p "$LOCAL_BIN/tqq-system-status" "$BACKUP/tqq-system-status"; fi
+mv -fT -- "$stage/tqq-system-status" "$LOCAL_BIN/tqq-system-status"
+install -m 0755 "$ROOT/scripts/tqq-avatar" "$LOCAL_BIN/tqq-avatar"
+if [[ -f "$LOCAL_BIN/tqq-lock-screen" ]]; then
+    cp -p -- "$LOCAL_BIN/tqq-lock-screen" "$BACKUP/tqq-lock-screen"
+fi
+install -m 0755 "$ROOT/scripts/tqq-lock-screen" "$LOCAL_BIN/tqq-lock-screen"
+
+if [[ -f "$LOCAL_BIN/tqq-rice-updater" ]]; then
+    cp -p -- "$LOCAL_BIN/tqq-rice-updater" "$BACKUP/tqq-rice-updater"
+fi
+install -m 0755 "$ROOT/scripts/tqq-rice-updater" "$LOCAL_BIN/tqq-rice-updater"
+if [[ -f "$LOCAL_BIN/tqq-system-updater" ]]; then
+    cp -p -- "$LOCAL_BIN/tqq-system-updater" "$BACKUP/tqq-system-updater"
+fi
+install -m 0755 "$ROOT/scripts/tqq-system-updater" "$LOCAL_BIN/tqq-system-updater"
+if command -v git >/dev/null 2>&1 && [[ "$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null || true)" == "$ROOT" ]]; then
+    printf '%s\n' "$ROOT" > "$STATE_HOME/update-source"
+fi
+
+echo "TQQ lock screen and Control Center (including Rice Updater) updated."
+echo "Backup: $BACKUP"
+echo "Close and reopen Control Center to load the new profile settings."

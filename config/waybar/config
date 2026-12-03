@@ -1,0 +1,111 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 40,
+  "margin-top": 8,
+  "margin-left": 12,
+  "margin-right": 12,
+  "spacing": 7,
+  "modules-left": [
+    "custom/launcher",
+    "niri/workspaces"
+  ],
+  "modules-center": [
+    "clock"
+  ],
+  "modules-right": [
+    "custom/notification",
+    "custom/language",
+    "network",
+    "pulseaudio",
+    "tray"
+  ],
+  "custom/launcher": {
+    "format": "",
+    "tooltip": true,
+    "tooltip-format": "TQQ Application Launcher",
+    "on-click": "$HOME/.local/bin/tqq-launcher"
+  },
+  "niri/workspaces": {
+    "format": "{icon}",
+    "sort-by-id": true,
+    "all-outputs": true,
+    "format-icons": {
+      "focused": "●",
+      "active": "●",
+      "default": "○",
+      "empty": "○",
+      "urgent": "!"
+    },
+    "on-click": "activate"
+  },
+  "clock": {
+    "format": "  {:%H:%M  ·  %d %b}",
+    "tooltip-format": "<big>{:%A, %d %B %Y}</big>\\n<tt>{:%H:%M:%S}</tt>",
+    "on-click": "$HOME/.local/bin/tqq-dashboard"
+  },
+  "disk": {
+    "path": "/",
+    "format": "  {percentage_used}%",
+    "interval": 30,
+    "tooltip": true
+  },
+  "pulseaudio": {
+    "format": "  {volume}%",
+    "format-muted": "  muted",
+    "tooltip": true,
+    "scroll-step": 5,
+    "on-click": "pavucontrol",
+    "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+  },
+  "network": {
+    "format-wifi": "  {signalStrength}%",
+    "format-ethernet": "  LAN",
+    "format-disconnected": "  offline",
+    "tooltip-format": "{essid}: {ipaddr}/{cidr}",
+    "on-click": "$HOME/.local/bin/tqq-wifi",
+    "interval": 5
+  },
+  "tray": {
+    "icon-size": 15,
+    "spacing": 8,
+    "show-passive-items": true,
+    "tooltip": true
+  },
+  "custom/notification": {
+    "tooltip": true,
+    "tooltip-format": "Left: show last notification | Right: toggle Do Not Disturb",
+    "format": "  {}",
+    "exec-if": "command -v dunstctl",
+    "exec": "dunstctl count history",
+    "interval": 5,
+    "on-click": "dunstctl history-pop",
+    "on-click-right": "dunstctl set-paused toggle"
+  },
+  "reload_style_on_change": true,
+  "custom/language": {
+    "exec": "$HOME/.local/bin/tqq-layout",
+    "return-type": "json",
+    "format": "{}",
+    "on-click": "niri msg action switch-layout next",
+    "tooltip": true,
+    "restart-interval": 3,
+    "exec-on-event": false
+  },
+  "cpu": {
+    "format": "CPU {usage}%",
+    "interval": 3,
+    "tooltip": true
+  },
+  "memory": {
+    "format": "RAM {percentage}%",
+    "interval": 5,
+    "tooltip": true
+  },
+  "battery": {
+    "format": "BAT {capacity}%",
+    "format-charging": "BAT {capacity}% +",
+    "interval": 30,
+    "tooltip": true
+  }
+}

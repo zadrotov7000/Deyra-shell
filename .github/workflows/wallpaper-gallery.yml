@@ -1,0 +1,66 @@
+name: TQQ configuration and wallpaper gallery checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "wallpaper-gallery/**"
+      - "config/waybar/**"
+      - "config/swaync/**"
+      - "config/matugen/**"
+      - "config/gtklock/**"
+      - "quickshell/**"
+      - "scripts/**"
+      - "install.sh"
+      - "README.md"
+      - ".github/workflows/wallpaper-gallery.yml"
+  pull_request:
+    paths:
+      - "wallpaper-gallery/**"
+      - "config/waybar/**"
+      - "config/swaync/**"
+      - "config/matugen/**"
+      - "config/gtklock/**"
+      - "quickshell/**"
+      - "scripts/**"
+      - "install.sh"
+      - ".github/workflows/wallpaper-gallery.yml"
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build and validation dependencies
+        run: |
+          apt-get update
+          apt-get install -y libgtk-4-dev libgtk4-layer-shell-dev pkg-config build-essential ca-certificates curl python3
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Validate shell scripts
+        run: |
+          bash -n install.sh scripts/select-wallpaper scripts/build-wallpaper-gallery scripts/check-dependencies scripts/install-dependencies scripts/tqq-dashboard scripts/tqq-region scripts/tqq-lock-screen
+      - name: Validate Python scripts
+        run: |
+          python3 -m py_compile scripts/integrate-niri.py scripts/tqq-system scripts/tqq-wallpapers scripts/tqq-rice-updater scripts/tqq-system-updater
+      - name: Validate JSON configs
+        run: |
+          python3 -c 'import json; json.load(open("config/waybar/config"))'
+      - name: Test Niri shortcut migration
+        run: |
+          tmp="$(mktemp -d)"
+          printf 'binds {\n    Super+Space { spawn "fuzzel"; }\n    Super+Return { spawn "kitty"; }\n}\n' > "$tmp/config.kdl"
+          python3 scripts/integrate-niri.py "$tmp/config.kdl" "$tmp/bin"
+          grep -q 'Mod+D .*tqq-launcher' "$tmp/config.kdl"
+          grep -q 'TQQ Dashboard.*spawn .*tqq-dashboard' "$tmp/config.kdl"
+          ! grep -q 'Super+Space .*spawn "fuzzel"' "$tmp/config.kdl"
+          grep -q 'Mod+Return .*tqq-terminal' "$tmp/config.kdl"
+      - name: Format Rust source
+        run: cargo fmt --manifest-path wallpaper-gallery/Cargo.toml -- --check
+      - name: Check Rust code
+        run: cargo check --manifest-path wallpaper-gallery/Cargo.toml
+      - name: Build release binary
+        run: cargo build --release --manifest-path wallpaper-gallery/Cargo.toml

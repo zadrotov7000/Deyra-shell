@@ -1,0 +1,9 @@
+// TQQ: keep wallpaper stationary when switching workspaces.
+layout {
+    background-color "transparent"
+}
+
+layer-rule {
+    match namespace="^(swww-daemon|awww-daemon|wallpaper)$"
+    place-within-backdrop true
+}

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+export PATH="$HOME/.cargo/bin:$PATH"
+DESTINATION="${1:-$HOME/.local/bin/tqq-core}"
+TARGET_DIR="$ROOT/tqq-core/target"
+command -v cargo >/dev/null || { echo "Install Rust/Cargo first." >&2; exit 1; }
+echo "Building TQQ Core (Rust, one job)..." >&2
+CARGO_BUILD_JOBS=1 CARGO_TARGET_DIR="$TARGET_DIR" cargo build --release --manifest-path "$ROOT/tqq-core/Cargo.toml"
+# Smoke tests before replacing a running helper.
+"$TARGET_DIR/release/tqq-core" stats --once >/dev/null
+printf '%s\n' '{"KeyboardLayoutsChanged":{"keyboard_layouts":{"names":["English (US)"],"current_idx":0}}}' |
+    "$TARGET_DIR/release/tqq-core" layout --stdin | grep -q 'English (US)'
+mkdir -p "$(dirname "$DESTINATION")"
+tmp="$(mktemp "$(dirname "$DESTINATION")/.tqq-core.XXXXXX")"
+trap 'rm -f -- "$tmp"' EXIT
+install -m 0755 "$TARGET_DIR/release/tqq-core" "$tmp"
+mv -fT -- "$tmp" "$DESTINATION"
+echo "Installed TQQ Core: $DESTINATION"

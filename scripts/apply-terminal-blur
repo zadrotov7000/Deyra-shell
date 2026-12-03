@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+command -v niri >/dev/null
+command -v python3 >/dev/null
+export TQQ_ROOT="$ROOT"
+python3 - <<'PY'
+import os, re, shutil, subprocess, tempfile
+from pathlib import Path
+from datetime import datetime
+
+root = Path(os.environ["TQQ_ROOT"])
+home = Path.home()
+config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+state = Path(os.environ.get("XDG_STATE_HOME") or home / ".local/state") / "tqq-niri-rice"
+niri = config / "niri/config.kdl"
+if not niri.is_file():
+    raise SystemExit("Niri config missing; no changes made.")
+rule = (root / "config/niri/tqq-terminal-blur.kdl").read_text()
+start = "// BEGIN TQQ TERMINAL BLUR"
+end = "// END TQQ TERMINAL BLUR"
+pattern = re.compile(r"(?ms)^// BEGIN TQQ TERMINAL BLUR\n.*?^// END TQQ TERMINAL BLUR[ \t]*(?:\n|$)")
+original = niri.read_text()
+if original.count(start) != original.count(end):
+    raise SystemExit("Incomplete TQQ blur block; no changes made.")
+updated = pattern.sub("", original).rstrip() + "\n\n" + start + "\n" + rule.rstrip() + "\n" + end + "\n"
+changes = {niri: updated}
+for terminal, key in (("kitty", "background_opacity"), ("ghostty", "background-opacity")):
+    folder = config / terminal
+    if not shutil.which(terminal) and not (folder / "tqq.conf").is_file():
+        continue
+    theme = folder / "tqq.conf"
+    source = theme.read_text() if theme.is_file() else (root / "config" / terminal / "tqq.conf").read_text()
+    assignment = key + (" 0.78" if terminal == "kitty" else " = 0.78")
+    regex = r"(?m)^[ \t]*" + re.escape(key) + (r"[ \t]+[^\n]*" if terminal == "kitty" else r"[ \t]*=[^\n]*")
+    changed, count = re.subn(regex, assignment, source)
+    if not count:
+        changed = source.rstrip() + "\n" + assignment + "\n"
+    changes[theme] = changed
+    # Keep the existing Matugen palette; seed it only when missing.
+    palette = folder / "tqq-colors.conf"
+    if not palette.exists():
+        changes[palette] = (root / "config" / terminal / "tqq-colors.conf").read_text()
+    main = folder / ("kitty.conf" if terminal == "kitty" else ("config" if (folder / "config").exists() else "config.ghostty"))
+    text = main.read_text() if main.is_file() else ""
+    include = "include tqq.conf" if terminal == "kitty" else "config-file = tqq.conf"
+    include_pattern = r"(?m)^[ \t]*include[ \t]+tqq[.]conf[ \t]*$" if terminal == "kitty" else r"(?m)^[ \t]*config-file[ \t]*=[ \t]*tqq[.]conf[ \t]*$"
+    if not re.search(include_pattern, text):
+        changes[main] = text.rstrip() + "\n\n# BEGIN TQQ TERMINAL THEME\n" + include + "\n# END TQQ TERMINAL THEME\n"
+
+for path in changes:
+    if path.is_symlink() or any(p.is_symlink() for p in path.parents):
+        raise SystemExit(f"Symlink-managed config; no changes made: {path}")
+# Validate the complete configuration in the original directory before touching
+# live files. Older Niri versions reject background-effect here.
+with tempfile.NamedTemporaryFile(mode="w", suffix=".kdl", dir=niri.parent, delete=False) as f:
+    f.write(updated)
+    candidate = Path(f.name)
+try:
+    if subprocess.run(["niri","validate","--config",str(candidate)]).returncode:
+        raise SystemExit("Niri rejected terminal blur (requires 26.04+ or compatible build). No live files changed.")
+finally:
+    candidate.unlink(missing_ok=True)
+
+backup = state / "backups" / ("terminal-blur-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+backup.mkdir(parents=True, mode=0o700)
+changed = {p: text for p,text in changes.items() if not p.exists() or p.read_text() != text}
+for path in changed:
+    if path.exists():
+        target = backup / path.relative_to(config)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path,target)
+# Install themes first, then activate the compositor rule. Never restart
+# terminal processes (running shells must remain alive).
+for path in sorted(changed, key=lambda p: p == niri):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as f:
+        f.write(changed[path])
+        temp = Path(f.name)
+    try:
+        if path.exists():
+            shutil.copymode(path,temp)
+        else:
+            temp.chmod(0o644)
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+print(f"TQQ terminal blur enabled. Backup: {backup}")
+print("Open a new Kitty or Ghostty window to see the new background opacity.")
+PY

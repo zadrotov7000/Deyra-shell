@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Win+Enter uses the selected terminal. Shared Kitty is opt-in because a
+# long-lived renderer can exhibit recurring corrupted glyphs on some systems.
+config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+choice_file="$config_home/tqq-niri-rice/default-terminal"
+fast_file="$config_home/tqq-niri-rice/kitty-fast-start"
+fast=0
+if [[ -f "$fast_file" ]]; then fast=1; fi
+choice=""
+if [[ -r "$choice_file" ]]; then
+    IFS= read -r choice < "$choice_file" || true
+fi
+
+prewarm=0
+if [[ "${1:-}" == --tqq-prewarm ]]; then
+    prewarm=1
+    shift
+fi
+
+# Prefer the official per-user Kitty installation when present.
+terminal_path() {
+    if [[ "$1" == kitty && -x "$HOME/.local/kitty.app/bin/kitty" ]]; then
+        printf '%s\n' "$HOME/.local/kitty.app/bin/kitty"
+    else
+        command -v "$1"
+    fi
+}
+
+selected=""
+binary=""
+for candidate in "$choice" kitty ghostty; do
+    case "$candidate" in kitty|ghostty) ;; *) continue ;; esac
+    if binary="$(terminal_path "$candidate")"; then
+        selected="$candidate"
+        break
+    fi
+done
+
+if ((prewarm)); then
+    # Keep the existing Niri startup hook compatible, but do not start a GPU
+    # process unless the user explicitly opted in.
+    ((fast)) || exit 0
+    [[ "$selected" == kitty ]] || exit 0
+    # Old distro packages may not support hidden mode. Never open a visible
+    # terminal at login in that case. No downloads or upgrades at startup.
+    help_text="$("$binary" --help 2>/dev/null)" || exit 0
+    if grep -A 8 -e '^[[:space:]]*--start-as' <<< "$help_text" | grep -Eq '(^|[^[:alnum:]_-])hidden([^[:alnum:]_-]|$)'; then
+        exec "$binary" --single-instance --instance-group=tqq --start-as=hidden
+    fi
+    exit 0
+fi
+
+case "$selected" in
+    kitty)
+        if ((fast)); then
+            exec "$binary" --single-instance --instance-group=tqq "$@"
+        fi
+        # A new renderer for each launch; never kill existing terminal sessions.
+        exec "$binary" "$@"
+        ;;
+    ghostty) exec "$binary" "$@" ;;
+esac
+printf 'TQQ: neither Kitty nor Ghostty is installed.\n' >&2
+exit 127

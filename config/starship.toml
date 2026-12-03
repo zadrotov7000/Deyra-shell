@@ -1,0 +1,23 @@
+# TQQ Niri Rice — minimal two-line Starship prompt.
+# ANSI colors inherit the terminal's Matugen palette.
+add_newline = true
+
+format = """
+[╭─](blue)$username$hostname[──](blue)$time
+[╰─❯](blue) """
+
+[username]
+show_always = true
+style_user = "bold cyan"
+style_root = "bold cyan"
+format = '[\[ $user]($style)'
+
+[hostname]
+ssh_only = false
+style = "bold cyan"
+format = '[@$hostname \]]($style)'
+
+[time]
+disabled = false
+time_format = "%H:%M"
+format = '[\[ $time \]](yellow)'

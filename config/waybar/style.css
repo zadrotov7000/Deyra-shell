@@ -1,0 +1,165 @@
+@import "colors.css";
+
+/* TQQ Island: only Waybar elements are styled or animated here.
+   FontAwesome icons use glyphs shipped by Debian's fonts-font-awesome. */
+* {
+    border: none;
+    border-radius: 0;
+    font-family: "JetBrains Mono", "FontAwesome", "Symbols Nerd Font Mono", sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    min-height: 0;
+}
+
+window#waybar {
+    background: transparent;
+    color: #f3f5fd;
+}
+
+/* Colors are supplied by Matugen from the currently selected wallpaper.
+   Only the border animates; no fixed rainbow/RGB palette. */
+@keyframes tqq-island-border {
+    0%   { border-color: @primary; }
+    33%  { border-color: @secondary; }
+    66%  { border-color: @tertiary; }
+    100% { border-color: @primary; }
+}
+
+#custom-launcher,
+#workspaces,
+#clock,
+#disk,
+#custom-notification,
+#network,
+#pulseaudio,
+#tray {
+    background: rgba(15, 17, 30, 0.91);
+    color: #eef2ff;
+    border: 2px solid @primary;
+    border-radius: 17px;
+    margin: 4px 2px;
+    padding: 0 12px;
+    animation-name: tqq-island-border;
+    animation-duration: 16s;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+}
+
+#custom-launcher {
+    font-family: "FontAwesome", sans-serif;
+    font-size: 16px;
+    color: @primary;
+    padding: 0 14px;
+}
+
+#clock {
+    font-size: 12px;
+    font-weight: 700;
+    padding: 0 16px;
+    color: #f3f5ff;
+}
+
+#workspaces {
+    padding: 0 6px;
+}
+
+#workspaces button {
+    min-width: 12px;
+    background: transparent;
+    color: rgba(228, 233, 249, 0.54);
+    border-radius: 12px;
+    margin: 4px 1px;
+    padding: 0 7px;
+    transition: background-color 160ms ease, color 160ms ease;
+}
+
+#workspaces button:hover {
+    background: rgba(147, 157, 238, 0.22);
+    color: #ffffff;
+}
+
+#workspaces button.focused,
+#workspaces button.active {
+    background: rgba(163, 143, 247, 0.31);
+    color: #ffffff;
+}
+
+#workspaces button.urgent {
+    color: #ff94ad;
+}
+
+#disk,
+#custom-notification,
+#network,
+#pulseaudio {
+    padding: 0 11px;
+}
+
+#custom-launcher:hover,
+#disk:hover,
+#custom-notification:hover,
+#network:hover,
+#pulseaudio:hover,
+#tray:hover,
+#clock:hover {
+    background: rgba(35, 38, 62, 0.97);
+    color: #ffffff;
+}
+
+#pulseaudio.muted,
+#network.disconnected {
+    color: #aeb4c7;
+}
+
+#tray {
+    padding: 0 11px;
+}
+
+#tray > .passive {
+    opacity: 0.65;
+}
+
+#tray > .needs-attention {
+    background: rgba(244, 160, 207, 0.20);
+    border-radius: 9px;
+}
+
+tooltip {
+    background: rgba(16, 18, 30, 0.98);
+    color: #eef2ff;
+    border: 1px solid @primary;
+    border-radius: 10px;
+    padding: 6px 9px;
+}
+
+tooltip label {
+    color: #eef2ff;
+}
+
+/* BEGIN TQQ LANGUAGE */
+#custom-language,
+#cpu,
+#memory,
+#battery {
+    background: rgba(15, 17, 30, 0.91);
+    color: #eef2ff;
+    border: 2px solid @primary;
+    border-radius: 17px;
+    margin: 4px 2px;
+    padding: 0 11px;
+    animation-name: tqq-island-border;
+    animation-duration: 16s;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+}
+#custom-language {
+    font-family: "JetBrains Mono", "Noto Color Emoji", sans-serif;
+}
+#custom-language:hover,
+#cpu:hover,
+#memory:hover,
+#battery:hover {
+    background: rgba(35, 38, 62, 0.97);
+    color: #ffffff;
+}
+/* END TQQ LANGUAGE */
