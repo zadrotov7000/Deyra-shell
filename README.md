@@ -1,4 +1,4 @@
-# Deyra Shell — TQQ Edition
+# Deyra Shell
 
 A lightweight, customizable Wayland desktop shell for Niri, inspired by *The Quintessential Quintuplets*. Built around Quickshell and Rust, with animated panels, wallpaper-driven colors and a compact interface designed with low-end laptops in mind.
 
@@ -90,7 +90,7 @@ The previous Waybar configuration remains available as a fallback. TQQ aims to k
 
 ## Installation
 
-This edition continues TQQ Niri Rice. The original source repository is retained at [TQQ Niri Rice](https://github.com/zadrotov7000/TQQ-Niri-rice). Wallpaper images are not bundled; add your own images via the wallpaper gallery or place them in `wallpapers/` before installation. Existing user wallpapers and internal TQQ configuration paths are preserved.
+Deyra Shell is based on TQQ Niri Rice. The original source repository is retained at [TQQ Niri Rice](https://github.com/zadrotov7000/TQQ-Niri-rice). Wallpaper images are not bundled; add your own images via the wallpaper gallery or place them in `wallpapers/` before installation. Existing user wallpapers and internal TQQ configuration paths are preserved.
 
 The project is developed primarily on Debian 13 (Trixie). Other distributions have dependency-installation recipes, but compatibility may vary.
 
