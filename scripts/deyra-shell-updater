@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""On-demand, non-root DEYRA updater. No resident service."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+HOME = Path.home()
+STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "deyra-shell"
+SOURCE = STATE / "update-source"
+INSTALLED = STATE / "installed-revision"
+RESULT = STATE / "update-status.json"
+LOG = STATE / "update.log"
+ORIGINS = {
+    "https://github.com/zadrotov7000/deyra-shell",
+    "https://github.com/zadrotov7000/deyra-shell.git",
+    "git@github.com:zadrotov7000/deyra-shell.git",
+    "ssh://git@github.com/zadrotov7000/deyra-shell.git",
+}
+ENV = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=15")
+
+def read(path):
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return ""
+
+def state(kind, message):
+    return {"state": kind, "message": message}
+
+def saved():
+    try:
+        data = json.loads(RESULT.read_text())
+        if isinstance(data, dict) and isinstance(data.get("state"), str) and isinstance(data.get("message"), str):
+            return data
+    except (OSError, ValueError):
+        pass
+    return state("idle", "Check GitHub for updates.")
+
+def publish(kind, message):
+    data = state(kind, message)
+    with tempfile.NamedTemporaryFile(mode="w", dir=STATE, delete=False) as out:
+        json.dump(data, out)
+        temporary = out.name
+    os.replace(temporary, RESULT)
+    return data
+
+def git(repo, *args, timeout=30):
+    proc = subprocess.run(["git", "-C", str(repo), *args], env=ENV,
+                          text=True, capture_output=True, timeout=timeout)
+    if proc.returncode:
+        raise RuntimeError("Git " + args[0] + " failed: " + proc.stderr.strip()[-300:])
+    return proc.stdout.strip()
+
+def source():
+    path = read(SOURCE)
+    if not path:
+        raise RuntimeError("Source not registered. Run install.sh from your Git clone.")
+    repo = Path(path).resolve()
+    if not repo.is_dir() or git(repo, "rev-parse", "--show-toplevel") != str(repo):
+        raise RuntimeError("Git checkout not found. Run install.sh from its new location.")
+    if git(repo, "remote", "get-url", "origin").lower().rstrip("/") not in ORIGINS:
+        raise RuntimeError("Updater requires the official Deyra Shell GitHub origin.")
+    if git(repo, "branch", "--show-current") != "main":
+        raise RuntimeError("Switch the checkout to main before updating.")
+    if git(repo, "status", "--porcelain"):
+        raise RuntimeError("Local Git changes found. Commit or stash them before updating.")
+    return repo
+
+def ancestor(repo, old, new):
+    return subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", old, new],
+                          env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode == 0
+
+def inspect():
+    repo = source()
+    git(repo, "fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main", timeout=90)
+    local = git(repo, "rev-parse", "HEAD")
+    remote = git(repo, "rev-parse", "refs/remotes/origin/main")
+    if local != remote and not ancestor(repo, local, remote):
+        raise RuntimeError("Local main is ahead of or diverged from GitHub. Resolve manually.")
+    return repo, local, remote
+
+def notify(message):
+    try:
+        subprocess.run(["notify-send", "Deyra Shell Updater", message], timeout=5,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in ("status", "check", "update"):
+        return 2
+    action = sys.argv[1]
+    if os.geteuid() == 0:
+        print(json.dumps(state("error", "Run the updater as your normal desktop user.")))
+        return 1
+    STATE.mkdir(parents=True, exist_ok=True)
+    with (STATE / "update.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(json.dumps(saved()))
+            return 0
+        if action == "status":
+            data = saved()
+            if data["state"] in ("checking", "updating"):
+                data = publish("error", "Previous operation interrupted. Check again.")
+            print(json.dumps(data))
+            return 0
+        publish("checking" if action == "check" else "updating",
+                "Checking GitHub..." if action == "check" else "Updating rice... See update.log for progress.")
+        try:
+            repo, local, remote = inspect()
+            installed = read(INSTALLED)
+            if installed == remote and local == remote:
+                data = publish("current", "Up to date · " + remote[:7])
+            elif action == "check":
+                data = publish("available", "Update available · " + remote[:7])
+            else:
+                if local != remote:
+                    git(repo, "merge", "--ff-only", remote, timeout=90)
+                with LOG.open("w") as log:
+                    proc = subprocess.run(["bash", str(repo / "install.sh"), "--skip-deps"],
+                                          cwd=repo, stdin=subprocess.DEVNULL,
+                                          stdout=log, stderr=subprocess.STDOUT, env=ENV)
+                if proc.returncode or read(INSTALLED) != remote:
+                    raise RuntimeError("Installation incomplete. See update.log; check again to retry.")
+                data = publish("updated", "Updated · " + remote[:7] + " · Reopen Control Center.")
+                notify(data["message"])
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            data = publish("error", str(exc))
+            if action == "update":
+                notify("Update failed. Open System to see the status.")
+        print(json.dumps(data))
+        return 0 if data["state"] != "error" else 1
+
+if __name__ == "__main__":
+    sys.exit(main())

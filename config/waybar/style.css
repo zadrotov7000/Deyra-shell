@@ -1,6 +1,6 @@
 @import "colors.css";
 
-/* TQQ Island: only Waybar elements are styled or animated here.
+/* DEYRA Island: only Waybar elements are styled or animated here.
    FontAwesome icons use glyphs shipped by Debian's fonts-font-awesome. */
 * {
     border: none;
@@ -18,7 +18,7 @@ window#waybar {
 
 /* Colors are supplied by Matugen from the currently selected wallpaper.
    Only the border animates; no fixed rainbow/RGB palette. */
-@keyframes tqq-island-border {
+@keyframes deyra-island-border {
     0%   { border-color: @primary; }
     33%  { border-color: @secondary; }
     66%  { border-color: @tertiary; }
@@ -39,7 +39,7 @@ window#waybar {
     border-radius: 17px;
     margin: 4px 2px;
     padding: 0 12px;
-    animation-name: tqq-island-border;
+    animation-name: deyra-island-border;
     animation-duration: 16s;
     animation-timing-function: linear;
     animation-iteration-count: infinite;
@@ -136,7 +136,7 @@ tooltip label {
     color: #eef2ff;
 }
 
-/* BEGIN TQQ LANGUAGE */
+/* BEGIN DEYRA LANGUAGE */
 #custom-language,
 #cpu,
 #memory,
@@ -147,7 +147,7 @@ tooltip label {
     border-radius: 17px;
     margin: 4px 2px;
     padding: 0 11px;
-    animation-name: tqq-island-border;
+    animation-name: deyra-island-border;
     animation-duration: 16s;
     animation-timing-function: linear;
     animation-iteration-count: infinite;
@@ -162,4 +162,4 @@ tooltip label {
     background: rgba(35, 38, 62, 0.97);
     color: #ffffff;
 }
-/* END TQQ LANGUAGE */
+/* END DEYRA LANGUAGE */

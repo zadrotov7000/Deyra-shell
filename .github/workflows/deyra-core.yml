@@ -1,0 +1,21 @@
+name: DEYRA Core
+on:
+  push:
+    paths:
+      - 'deyra-core/**'
+      - 'scripts/deyra-build-core'
+      - '.github/workflows/deyra-core.yml'
+  pull_request:
+    paths:
+      - 'deyra-core/**'
+      - 'scripts/deyra-build-core'
+      - '.github/workflows/deyra-core.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --manifest-path deyra-core/Cargo.toml
+      - run: bash scripts/deyra-build-core "$RUNNER_TEMP/deyra-core"

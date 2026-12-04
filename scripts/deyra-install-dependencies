@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+CHECK="$ROOT/scripts/deyra-check-dependencies"
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+
+needs_wallpaper_backend() {
+    ! { command -v awww >/dev/null 2>&1 && command -v awww-daemon >/dev/null 2>&1; } &&
+    ! { command -v swww >/dev/null 2>&1 && command -v swww-daemon >/dev/null 2>&1; }
+}
+
+# Verify Nerd Font glyphs and tray applets too, not only basic executables.
+if "$CHECK" && command -v powerprofilesctl >/dev/null 2>&1; then
+    echo "Required Deyra Shell dependencies and desktop icons are already installed."
+    exit 0
+fi
+
+if [[ ! -r /etc/os-release ]]; then
+    echo "Cannot identify this Linux distribution. Install the packages listed by $CHECK manually." >&2
+    exit 1
+fi
+. /etc/os-release
+
+run_privileged() {
+    if ((EUID == 0)); then
+        "$@"
+    elif command -v sudo >/dev/null 2>&1; then
+        sudo "$@"
+    else
+        echo "Install sudo or run this script as root to install system packages." >&2
+        return 1
+    fi
+}
+
+install_matugen() {
+    if command -v matugen >/dev/null 2>&1; then
+        return 0
+    fi
+
+    if [[ "$(uname -m)" == x86_64 ]]; then
+        local url="https://github.com/InioX/matugen/releases/download/v4.2.0/matugen-4.2.0-x86_64.tar.gz"
+        local expected_sha="a2e3b50e49ed6439999ba3c252ed04fabd98ee4e9d12e5e5dff2e66370569751"
+        local temp_dir binary
+        if ! command -v curl >/dev/null 2>&1 || ! command -v sha256sum >/dev/null 2>&1; then
+            echo "Matugen's x86_64 release needs curl and sha256sum." >&2
+            return 1
+        fi
+        temp_dir="$(mktemp -d)"
+        if ! curl --fail --location --silent --show-error "$url" --output "$temp_dir/matugen.tar.gz"; then
+            rm -rf -- "$temp_dir"
+            return 1
+        fi
+        if ! printf '%s  %s\n' "$expected_sha" "$temp_dir/matugen.tar.gz" | sha256sum --check --status; then
+            echo "Matugen release checksum did not match; refusing to install it." >&2
+            rm -rf -- "$temp_dir"
+            return 1
+        fi
+        if ! tar -xzf "$temp_dir/matugen.tar.gz" -C "$temp_dir"; then
+            rm -rf -- "$temp_dir"
+            return 1
+        fi
+        binary="$(find "$temp_dir" -type f -name matugen -print -quit)"
+        if [[ -z "$binary" ]]; then
+            echo "Matugen executable was not found in the release archive." >&2
+            rm -rf -- "$temp_dir"
+            return 1
+        fi
+        install -D -m 0755 "$binary" "$HOME/.local/bin/matugen"
+        rm -rf -- "$temp_dir"
+        return 0
+    fi
+
+    if ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1; then
+        echo "Matugen is not packaged for this release. Install Cargo and Rust 1.88+ or use a prebuilt release from https://github.com/InioX/matugen/releases." >&2
+        return 1
+    fi
+    rust_version="$(rustc --version | awk '{print $2}')"
+    if [[ "$(printf '%s\n' 1.88 "$rust_version" | sort -V | head -n1)" != "1.88" ]]; then
+        echo "Matugen v4.2.0 needs Rust 1.88 or newer; this system has $rust_version. Install a newer Rust toolchain before building Matugen." >&2
+        return 1
+    fi
+    cargo install --locked --root "$HOME/.local" matugen
+}
+
+case "${ID:-}" in
+    debian|ubuntu|linuxmint|pop)
+        if ! grep -Rqs "trixie-backports" /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null; then
+            echo "deb http://deb.debian.org/debian trixie-backports main" | run_privileged tee /etc/apt/sources.list.d/deyra-trixie-backports.list >/dev/null
+        fi
+        run_privileged apt-get update
+        packages=(curl util-linux build-essential fastfetch dunst swaybg waybar network-manager-applet adwaita-icon-theme fontconfig fonts-font-awesome fonts-noto-color-emoji fonts-jetbrains-mono hicolor-icon-theme python3 python3-dbus python3-gi packagekit packagekit-tools mate-polkit cargo rustc pkg-config libgtk-4-dev libgtk4-layer-shell-dev playerctl pavucontrol network-manager network-manager-gnome blueman bluez brightnessctl lm-sensors)
+        # Keep an already installed compatible power management service.
+        if ! command -v powerprofilesctl >/dev/null 2>&1; then
+            if ! run_privileged apt-get install -y --no-remove power-profiles-daemon; then
+                echo "Warning: power profiles unavailable; existing power management preserved." >&2
+            fi
+        fi
+        if ! command -v wpctl >/dev/null 2>&1; then
+            packages+=(pipewire-bin wireplumber)
+        fi
+        if ! command -v matugen >/dev/null 2>&1; then
+            if apt-cache show matugen >/dev/null 2>&1; then
+                packages+=(matugen)
+            elif [[ "$(uname -m)" == x86_64 ]]; then
+                packages+=(curl)
+            else
+                packages+=(cargo build-essential)
+            fi
+        fi
+        if needs_wallpaper_backend; then
+            packages+=(git build-essential liblz4-dev libwayland-dev wayland-protocols)
+        fi
+        run_privileged apt-get install -y "${packages[@]}"
+        if ! command -v quickshell >/dev/null 2>&1; then
+            run_privileged apt-get install -y -t trixie-backports quickshell
+        fi
+        install_matugen
+        ;;
+    arch|endeavouros|manjaro|cachyos)
+        packages=(curl util-linux gcc quickshell fastfetch playerctl pavucontrol networkmanager network-manager-applet blueman bluez brightnessctl lm_sensors dunst swaybg waybar ttf-nerd-fonts-symbols adwaita-icon-theme fontconfig ttf-font-awesome noto-fonts-emoji ttf-jetbrains-mono hicolor-icon-theme python rust cargo pkgconf gtk4 gtk4-layer-shell)
+        # Keep an already installed compatible power management service.
+        if ! command -v powerprofilesctl >/dev/null 2>&1; then
+            echo "Installing power profile support..."
+            packages+=(power-profiles-daemon)
+        fi
+        if ! command -v wpctl >/dev/null 2>&1; then
+            packages+=(pipewire wireplumber)
+        fi
+        if ! command -v matugen >/dev/null 2>&1; then
+            packages+=(matugen)
+        fi
+        if needs_wallpaper_backend; then
+            packages+=(git gcc make lz4 wayland wayland-protocols)
+        fi
+        run_privileged pacman -S --needed "${packages[@]}"
+        if ! command -v matugen >/dev/null 2>&1; then
+            packages=(cargo base-devel)
+            run_privileged pacman -S --needed "${packages[@]}"
+            install_matugen
+        fi
+        ;;
+    fedora)
+        packages=(curl util-linux gcc quickshell fastfetch playerctl pavucontrol NetworkManager-bluetooth NetworkManager-gnome blueman bluez brightnessctl lm_sensors dunst swaybg waybar network-manager-applet adwaita-icon-theme fontconfig fontawesome-fonts google-noto-color-emoji-fonts jetbrains-mono-fonts hicolor-icon-theme python3 python3-dbus python3-gobject PackageKit polkit-gnome cargo rust gtk4-devel gtk4-layer-shell-devel pkgconf-pkg-config)
+        # Do not replace Fedora's existing TuneD power management stack.
+        if ! command -v powerprofilesctl >/dev/null 2>&1; then
+            echo "Power profiles: retaining Fedora's existing backend; install a compatible powerprofilesctl separately if available."
+        fi
+        if ! command -v wpctl >/dev/null 2>&1; then
+            packages+=(pipewire-utils wireplumber)
+        fi
+        if ! command -v matugen >/dev/null 2>&1; then
+            if dnf repoquery --available matugen 2>/dev/null | grep -q .; then
+                packages+=(matugen)
+            elif [[ "$(uname -m)" == x86_64 ]]; then
+                packages+=(curl)
+            else
+                packages+=(cargo gcc make)
+            fi
+        fi
+        if needs_wallpaper_backend; then
+            packages+=(git gcc make lz4-devel wayland-devel wayland-protocols-devel)
+        fi
+        run_privileged dnf install "${packages[@]}"
+        install_matugen
+        ;;
+    opensuse*|opensuse-tumbleweed|opensuse-leap)
+        packages=(curl util-linux gcc quickshell fastfetch playerctl pavucontrol NetworkManager-bluetooth blueman bluez lm_sensors dunst swaybg waybar network-manager-applet adwaita-icon-theme fontconfig fontawesome-fonts jetbrains-mono-fonts hicolor-icon-theme python3 cargo rust pkg-config gtk4-devel)
+        # Keep an already installed compatible power management service.
+        if ! command -v powerprofilesctl >/dev/null 2>&1; then
+            echo "Installing power profile support..."
+            packages+=(power-profiles-daemon)
+        fi
+        if ! command -v wpctl >/dev/null 2>&1; then
+            packages+=(pipewire wireplumber)
+        fi
+        if ! command -v matugen >/dev/null 2>&1 && zypper search -x matugen 2>/dev/null | grep -q matugen; then
+            packages+=(matugen)
+        elif ! command -v matugen >/dev/null 2>&1; then
+            if [[ "$(uname -m)" == x86_64 ]]; then
+                packages+=(curl)
+            else
+                packages+=(cargo gcc make)
+            fi
+        fi
+        if needs_wallpaper_backend; then
+            packages+=(git gcc make liblz4-devel wayland-devel wayland-protocols-devel)
+        fi
+        run_privileged zypper install "${packages[@]}"
+        install_matugen
+        ;;
+    *)
+        echo "Automatic dependency installation is not configured for ${PRETTY_NAME:-$ID}. Install the packages listed by $CHECK manually." >&2
+        exit 1
+        ;;
+esac
+
+# Install Starship separately so unavailable packages do not block the rest
+# of desktop dependency installation. Do not silently enable third-party repos.
+if ! command -v starship >/dev/null 2>&1; then
+    case "${ID:-}" in
+        debian|ubuntu|linuxmint|pop) run_privileged apt-get install -y --no-remove starship || true ;;
+        arch|endeavouros|manjaro|cachyos) run_privileged pacman -S --needed starship || true ;;
+        fedora) run_privileged dnf install starship || true ;;
+        opensuse*|opensuse-tumbleweed|opensuse-leap) run_privileged zypper install starship || true ;;
+    esac
+    if ! command -v starship >/dev/null 2>&1; then
+        echo "Starship is unavailable in your enabled repositories. See https://starship.rs/guide/ for installation instructions." >&2
+    fi
+fi
+
+# Install the pinned animated wallpaper backend as the desktop user.
+if needs_wallpaper_backend; then
+    bash "$ROOT/scripts/deyra-install-wallpaper-backend"
+fi
+
+# Install Nerd Font icons used by Waybar status glyphs.
+bash "$ROOT/scripts/deyra-install-icon-fonts"
+
+if ! "$CHECK"; then
+    echo "Some commands or icon fonts are still missing. Check the messages above." >&2
+    exit 1
+fi

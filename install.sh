@@ -7,13 +7,13 @@ LOCAL_BIN="$HOME/.local/bin"
 export PATH="$LOCAL_BIN:$HOME/.cargo/bin:$PATH"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
-BACKUP="$STATE_HOME/tqq-niri-rice/backups/$(date +%Y%m%d-%H%M%S)"
+BACKUP="$STATE_HOME/deyra-shell/backups/$(date +%Y%m%d-%H%M%S)"
 INSTALL_DEPS=0
 SKIP_DEPS=0
 COMPOSITOR=""
-BRAND="Deyra Shell"
-EDITION="DESKTOP INSTALLER"
-source "$ROOT/scripts/installer-ui"
+BRAND="Deyra Shell Beta"
+EDITION="BETA · NIRI / HYPRLAND"
+source "$ROOT/scripts/deyra-installer-ui"
 if ((EUID == 0)); then
     echo "Run the installer as your normal desktop user, without sudo." >&2
     exit 1
@@ -30,39 +30,39 @@ USAGE
 
 for script in \
     "$ROOT/install.sh" \
-    "$ROOT/scripts/check-dependencies" \
-    "$ROOT/scripts/install-dependencies" \
-    "$ROOT/scripts/install-wallpaper-backend" \
-    "$ROOT/scripts/install-icon-fonts" \
-    "$ROOT/scripts/install-ui-fonts" \
-    "$ROOT/scripts/setup-terminal-themes" \
-    "$ROOT/scripts/setup-default-terminal" \
-    "$ROOT/scripts/apply-terminal-bind" \
-    "$ROOT/scripts/tqq-terminal" \
-    "$ROOT/scripts/restore-niri-default" \
-    "$ROOT/scripts/apply-windowfx" \
-    "$ROOT/scripts/apply-stationary-wallpaper" \
-    "$ROOT/scripts/apply-terminal-blur" \
-    "$ROOT/scripts/build-wallpaper-gallery" \
-    "$ROOT/scripts/build-core" \
-    "$ROOT/scripts/build-system-status" \
-    "$ROOT/scripts/tqq-avatar" \
-    "$ROOT/scripts/tqq-layout" \
-    "$ROOT/scripts/tqq-bar-settings" \
-    "$ROOT/scripts/tqq-bar-stats" \
-    "$ROOT/scripts/select-wallpaper" \
-    "$ROOT/scripts/tqq-refresh-rice" \
-    "$ROOT/scripts/tqq-dashboard" \
-    "$ROOT/scripts/tqq-launcher" \
-    "$ROOT/scripts/tqq-wifi" \
-    "$ROOT/scripts/tqq-switcher" \
-    "$ROOT/scripts/tqq-lock-screen" \
-    "$ROOT/scripts/update-lockscreen" \
-    "$ROOT/scripts/update-language" \
-    "$ROOT/scripts/update-bar" \
-    "$ROOT/scripts/setup-fastfetch" \
-    "$ROOT/scripts/setup-starship" \
-    "$ROOT/scripts/configure-fastfetch-autostart"; do
+    "$ROOT/scripts/deyra-check-dependencies" \
+    "$ROOT/scripts/deyra-install-dependencies" \
+    "$ROOT/scripts/deyra-install-wallpaper-backend" \
+    "$ROOT/scripts/deyra-install-icon-fonts" \
+    "$ROOT/scripts/deyra-install-ui-fonts" \
+    "$ROOT/scripts/deyra-setup-terminal-themes" \
+    "$ROOT/scripts/deyra-setup-default-terminal" \
+    "$ROOT/scripts/deyra-apply-terminal-bind" \
+    "$ROOT/scripts/deyra-terminal" \
+    "$ROOT/scripts/deyra-restore-niri-default" \
+    "$ROOT/scripts/deyra-apply-windowfx" \
+    "$ROOT/scripts/deyra-apply-stationary-wallpaper" \
+    "$ROOT/scripts/deyra-apply-terminal-blur" \
+    "$ROOT/scripts/deyra-build-wallpaper-gallery" \
+    "$ROOT/scripts/deyra-build-core" \
+    "$ROOT/scripts/deyra-build-system-status" \
+    "$ROOT/scripts/deyra-avatar" \
+    "$ROOT/scripts/deyra-layout" \
+    "$ROOT/scripts/deyra-bar-settings" \
+    "$ROOT/scripts/deyra-bar-stats" \
+    "$ROOT/scripts/deyra-wallpaper" \
+    "$ROOT/scripts/deyra-refresh" \
+    "$ROOT/scripts/deyra-dashboard" \
+    "$ROOT/scripts/deyra-launcher" \
+    "$ROOT/scripts/deyra-wifi" \
+    "$ROOT/scripts/deyra-switcher" \
+    "$ROOT/scripts/deyra-lock-screen" \
+    "$ROOT/scripts/deyra-update-lockscreen" \
+    "$ROOT/scripts/deyra-update-language" \
+    "$ROOT/scripts/deyra-update-bar" \
+    "$ROOT/scripts/deyra-setup-fastfetch" \
+    "$ROOT/scripts/deyra-setup-starship" \
+    "$ROOT/scripts/deyra-configure-fastfetch-autostart"; do
     if ! bash -n "$script"; then
         echo "Shell syntax validation failed: $script" >&2
         exit 1
@@ -70,7 +70,7 @@ for script in \
 done
 
 # Compile Python helpers in memory so syntax checks do not leave __pycache__ files.
-python3 - "$ROOT/scripts/integrate-niri.py" "$ROOT/scripts/tqq-system" "$ROOT/scripts/tqq-wallpapers" "$ROOT/scripts/tqq-rice-updater" "$ROOT/scripts/tqq-system-updater" <<'PYCHECK'
+python3 - "$ROOT/scripts/deyra-integrate-niri.py" "$ROOT/scripts/deyra-system" "$ROOT/scripts/deyra-wallpapers" "$ROOT/scripts/deyra-shell-updater" "$ROOT/scripts/deyra-system-updater" "$ROOT/scripts/deyra-style-importer" "$ROOT/scripts/deyra-compositor" <<'PYCHECK'
 from pathlib import Path
 import sys
 
@@ -94,13 +94,13 @@ done
 installer_banner
 if [[ -z "$COMPOSITOR" ]]; then
     default=niri
-    if [[ -s "$STATE_HOME/tqq-niri-rice/installed-compositor" && ! -t 0 ]]; then
-        read -r default < "$STATE_HOME/tqq-niri-rice/installed-compositor" || default=niri
+    if [[ -s "$STATE_HOME/deyra-shell/installed-compositor" && ! -t 0 ]]; then
+        read -r default < "$STATE_HOME/deyra-shell/installed-compositor" || default=niri
     elif [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then default=hyprland
     fi
     [[ "$default" == niri || "$default" == hyprland ]] || default=niri
     if [[ -t 0 ]]; then
-        printf '   1  Niri      · existing integration\n   2  Hyprland  · experimental integration\n\n' >&2
+        printf '   1  Niri      · primary integration\n   2  Hyprland  · beta integration\n\n' >&2
         read -r -p "   Select compositor [1/2, default $default]: " answer || exit 1
         case "$answer" in
             1|niri) COMPOSITOR=niri ;;
@@ -120,12 +120,12 @@ if [[ "$COMPOSITOR" == hyprland ]]; then
     fi
 fi
 # Niri creates a complete example config when it first starts.
-# Avoid creating a nearly empty TQQ-only config before that happens.
+# Avoid creating a nearly empty DEYRA-only config before that happens.
 EXISTING_NIRI_CONFIG="$CONFIG_HOME/niri/config.kdl"
 if [[ "$COMPOSITOR" == niri && ! -s "$EXISTING_NIRI_CONFIG" ]]; then
     echo "No Niri config found at $EXISTING_NIRI_CONFIG." >&2
     echo "Start Niri once to generate its complete default config, then rerun the installer." >&2
-    echo "For Niri v26.04, use scripts/restore-niri-default to recover the full config with TQQ." >&2
+    echo "For Niri v26.04, use scripts/deyra-restore-niri-default to recover the full config with DEYRA." >&2
     exit 1
 fi
 
@@ -180,32 +180,32 @@ trap progress_finish EXIT
 progress_mark 10 "Checking dependencies"
 
 if ((INSTALL_DEPS)); then
-    "$ROOT/scripts/install-dependencies"
-elif ((!SKIP_DEPS)) && ! "$ROOT/scripts/check-dependencies"; then
+    "$ROOT/scripts/deyra-install-dependencies"
+elif ((!SKIP_DEPS)) && ! "$ROOT/scripts/deyra-check-dependencies"; then
     if [[ -t 0 ]]; then
         read -r -p "Install the missing dependencies now? [y/N] " answer || answer=""
         case "$answer" in
-            y|Y|yes|YES) "$ROOT/scripts/install-dependencies" ;;
-            *) echo "Dependency installation skipped. Run $ROOT/scripts/install-dependencies or install.sh --install-deps later." ;;
+            y|Y|yes|YES) "$ROOT/scripts/deyra-install-dependencies" ;;
+            *) echo "Dependency installation skipped. Run $ROOT/scripts/deyra-install-dependencies or install.sh --install-deps later." ;;
         esac
     else
-        echo "Dependency installation skipped in non-interactive mode. Run $ROOT/scripts/install-dependencies or install.sh --install-deps." >&2
+        echo "Dependency installation skipped in non-interactive mode. Run $ROOT/scripts/deyra-install-dependencies or install.sh --install-deps." >&2
     fi
 fi
 
 progress_mark 20 "Dependencies checked"
-mkdir -p "$BACKUP" "$LOCAL_BIN" "$DATA_HOME/tqq-niri-rice/wallpapers" "$CONFIG_HOME/tqq-niri-rice"
+mkdir -p "$BACKUP" "$LOCAL_BIN" "$DATA_HOME/deyra-shell/wallpapers" "$CONFIG_HOME/deyra-shell"
 INSTALL_LOG="$BACKUP/install.log"
 : > "$INSTALL_LOG"
 progress_mark 25 "Preparing installation"
 
 # Install the UI fonts in the user font directory, including during Rice Updater runs.
-if ! bash "$ROOT/scripts/install-ui-fonts"; then
+if ! bash "$ROOT/scripts/deyra-install-ui-fonts"; then
     echo "Warning: UI fonts unavailable; Quickshell will use fallback fonts." >&2
 fi
 
 # Install the shipped desktop configs (Dunst, Matugen and Waybar).
-# Existing config directories are backed up before TQQ files are merged in.
+# Existing config directories are backed up before DEYRA files are merged in.
 mkdir -p "$BACKUP/config"
 for config_name in matugen dunst waybar; do
     source_config="$ROOT/config/$config_name"
@@ -239,7 +239,7 @@ done
 progress_mark 45 "Installing desktop configs"
 
 # Install the Quickshell applications into their standard config directory.
-# Existing TQQ app configs are backed up before project files are updated.
+# Existing DEYRA app configs are backed up before project files are updated.
 QUICKSHELL_CONFIG="$CONFIG_HOME/quickshell"
 mkdir -p "$QUICKSHELL_CONFIG" "$BACKUP/config/quickshell"
 for source_config in "$ROOT"/quickshell/*; do
@@ -257,47 +257,47 @@ progress_mark 52 "Installing Quickshell apps"
 
 # Theme terminals when installed; never install terminal packages or replace
 # personal kitty.conf / Ghostty configuration. Backups are written by helper.
-if ! bash "$ROOT/scripts/setup-terminal-themes" --auto; then
+if ! bash "$ROOT/scripts/deyra-setup-terminal-themes" --auto; then
     echo "Warning: optional terminal theming skipped; Deyra desktop setup continues." >&2
 fi
 
 # Select Kitty or Ghostty for the Win+Enter launcher. The helper asks which
 # one to use if both exist, and keeps a previously selected preference.
-if ! bash "$ROOT/scripts/setup-default-terminal" --auto; then
+if ! bash "$ROOT/scripts/deyra-setup-default-terminal" --auto; then
     echo "Warning: install Kitty or Ghostty to activate Win+Enter." >&2
 fi
 
 # Install Fastfetch's four boxed info groups without replacing user data.
-if ! bash "$ROOT/scripts/setup-fastfetch"; then
+if ! bash "$ROOT/scripts/deyra-setup-fastfetch"; then
     echo "Warning: optional Deyra Fastfetch styling skipped." >&2
 fi
 
 # Build and install the native Rust wallpaper gallery.
-if [[ -e "$LOCAL_BIN/tqq-wallpaper-gallery" ]]; then
+if [[ -e "$LOCAL_BIN/deyra-wallpaper-gallery" ]]; then
     mkdir -p "$BACKUP/local-bin"
-    cp -a "$LOCAL_BIN/tqq-wallpaper-gallery" "$BACKUP/local-bin/tqq-wallpaper-gallery"
+    cp -a "$LOCAL_BIN/deyra-wallpaper-gallery" "$BACKUP/local-bin/deyra-wallpaper-gallery"
 fi
-progress_run 75 "Building Rust wallpaper gallery" bash "$ROOT/scripts/build-wallpaper-gallery" "$LOCAL_BIN/tqq-wallpaper-gallery"
+progress_run 75 "Building Rust wallpaper gallery" bash "$ROOT/scripts/deyra-build-wallpaper-gallery" "$LOCAL_BIN/deyra-wallpaper-gallery"
 
-WALLPAPER_DIR="$DATA_HOME/tqq-niri-rice/wallpapers" python3 "$ROOT/scripts/tqq-wallpapers" seed "$ROOT/wallpapers"
+WALLPAPER_DIR="$DATA_HOME/deyra-shell/wallpapers" python3 "$ROOT/scripts/deyra-wallpapers" seed "$ROOT/wallpapers"
 progress_mark 79 "Copying wallpapers"
 
-if [[ -e "$LOCAL_BIN/tqq-core" ]]; then
+if [[ -e "$LOCAL_BIN/deyra-core" ]]; then
     mkdir -p "$BACKUP/local-bin"
-    cp -a "$LOCAL_BIN/tqq-core" "$BACKUP/local-bin/tqq-core"
+    cp -a "$LOCAL_BIN/deyra-core" "$BACKUP/local-bin/deyra-core"
 fi
-progress_run 82 "Building Rust core" bash "$ROOT/scripts/build-core" "$LOCAL_BIN/tqq-core"
-if [[ -e "$LOCAL_BIN/tqq-system-status" ]]; then
+progress_run 82 "Building Rust core" bash "$ROOT/scripts/deyra-build-core" "$LOCAL_BIN/deyra-core"
+if [[ -e "$LOCAL_BIN/deyra-system-status" ]]; then
     mkdir -p "$BACKUP/local-bin"
-    cp -a "$LOCAL_BIN/tqq-system-status" "$BACKUP/local-bin/tqq-system-status"
+    cp -a "$LOCAL_BIN/deyra-system-status" "$BACKUP/local-bin/deyra-system-status"
 fi
-bash "$ROOT/scripts/build-system-status" "$LOCAL_BIN/tqq-system-status"
+bash "$ROOT/scripts/deyra-build-system-status" "$LOCAL_BIN/deyra-system-status"
 
 # Install only the launchers and helpers used by the current Quickshell setup.
 for script_name in \
-    select-wallpaper tqq-refresh-rice tqq-dashboard tqq-launcher tqq-wifi tqq-switcher \
-    tqq-region tqq-lock-screen tqq-avatar tqq-wallpapers tqq-system tqq-rice-updater tqq-system-updater tqq-layout tqq-bar-settings tqq-bar-stats configure-fastfetch-autostart \
-    check-dependencies install-dependencies install-icon-fonts restore-niri-default; do
+    deyra-wallpaper deyra-refresh deyra-dashboard deyra-launcher deyra-wifi deyra-switcher \
+    deyra-region deyra-lock-screen deyra-avatar deyra-wallpapers deyra-system deyra-shell-updater deyra-system-updater deyra-layout deyra-bar-settings deyra-bar-stats deyra-configure-fastfetch-autostart \
+    deyra-check-dependencies deyra-install-dependencies deyra-install-icon-fonts deyra-restore-niri-default deyra-style-importer; do
     source_file="$ROOT/scripts/$script_name"
     if [[ ! -f "$source_file" ]]; then
         echo "Required project script is missing: $source_file" >&2
@@ -310,12 +310,12 @@ for script_name in \
     install -m 0755 "$source_file" "$LOCAL_BIN/$script_name"
 done
 
-if [[ -e "$LOCAL_BIN/integrate-niri.py" ]]; then
+if [[ -e "$LOCAL_BIN/deyra-integrate-niri.py" ]]; then
     mkdir -p "$BACKUP/local-bin"
-    cp -a "$LOCAL_BIN/integrate-niri.py" "$BACKUP/local-bin/integrate-niri.py"
+    cp -a "$LOCAL_BIN/deyra-integrate-niri.py" "$BACKUP/local-bin/deyra-integrate-niri.py"
 fi
-install -m 0755 "$ROOT/scripts/integrate-niri.py" "$LOCAL_BIN/integrate-niri.py"
-"$LOCAL_BIN/tqq-bar-settings" init
+install -m 0755 "$ROOT/scripts/deyra-integrate-niri.py" "$LOCAL_BIN/deyra-integrate-niri.py"
+"$LOCAL_BIN/deyra-bar-settings" init
 progress_mark 85 "Installing launchers"
 
 install -m 0755 "$ROOT/scripts/deyra-compositor" "$LOCAL_BIN/deyra-compositor"
@@ -324,14 +324,14 @@ NIRI_CONFIG="$CONFIG_HOME/niri/config.kdl"
 NIRI_CONFIG_BACKED_UP=0
 mkdir -p "$CONFIG_HOME/niri" "$BACKUP/config/niri"
 
-# If an older TQQ release replaced the whole config, restore the latest
-# available user config backup before integrating the current TQQ bindings.
-if [[ -f "$NIRI_CONFIG" ]] && grep -q '^// TQQ Niri Rice configuration\.' "$NIRI_CONFIG"; then
+# If an older DEYRA release replaced the whole config, restore the latest
+# available user config backup before integrating the current DEYRA bindings.
+if [[ -f "$NIRI_CONFIG" ]] && grep -q '^// Deyra Shell configuration\.' "$NIRI_CONFIG"; then
     previous_config=""
-    backup_root="$STATE_HOME/tqq-niri-rice/backups"
+    backup_root="$STATE_HOME/deyra-shell/backups"
     if [[ -d "$backup_root" ]]; then
         while IFS= read -r candidate; do
-            if ! grep -q '^// TQQ Niri Rice configuration\.' "$candidate"; then
+            if ! grep -q '^// Deyra Shell configuration\.' "$candidate"; then
                 previous_config="$candidate"
                 break
             fi
@@ -339,9 +339,9 @@ if [[ -f "$NIRI_CONFIG" ]] && grep -q '^// TQQ Niri Rice configuration\.' "$NIRI
     fi
     if [[ -n "$previous_config" ]]; then
         cp -a "$previous_config" "$NIRI_CONFIG"
-        echo "Restored the previous Niri config from $previous_config before adding TQQ bindings."
+        echo "Restored the previous Niri config from $previous_config before adding DEYRA bindings."
     else
-        echo "Warning: generated TQQ config found, but no original Niri backup was found." >&2
+        echo "Warning: generated DEYRA config found, but no original Niri backup was found." >&2
     fi
 fi
 
@@ -350,7 +350,7 @@ if [[ -e "$NIRI_CONFIG" ]]; then
     NIRI_CONFIG_BACKED_UP=1
 fi
 
-if ! python3 "$LOCAL_BIN/integrate-niri.py" "$NIRI_CONFIG" "$LOCAL_BIN"; then
+if ! python3 "$LOCAL_BIN/deyra-integrate-niri.py" "$NIRI_CONFIG" "$LOCAL_BIN"; then
     if ((NIRI_CONFIG_BACKED_UP)); then
         cp -a "$BACKUP/config/niri/config.kdl" "$NIRI_CONFIG"
     else
@@ -373,62 +373,62 @@ progress_mark 91 "Validating Niri config"
 
 # Enable native Niri borders and animations using a tiny Rust palette generator.
 # This is optional so a visual enhancement cannot break the basic rice install.
-if ! bash "$ROOT/scripts/apply-windowfx"; then
-    echo "Warning: TQQ WindowFX could not be enabled; your working Niri config was preserved." >&2
+if ! bash "$ROOT/scripts/deyra-apply-windowfx"; then
+    echo "Warning: DEYRA WindowFX could not be enabled; your working Niri config was preserved." >&2
 fi
 
 # Native terminal blur is optional and validated before changing live files.
-if ! bash "$ROOT/scripts/apply-terminal-blur"; then
+if ! bash "$ROOT/scripts/deyra-apply-terminal-blur"; then
     echo "Warning: native terminal blur could not be enabled." >&2
 fi
 
 # Stationary wallpaper uses Niri's backdrop; keep it optional on older versions.
-if ! bash "$ROOT/scripts/apply-stationary-wallpaper"; then
+if ! bash "$ROOT/scripts/deyra-apply-stationary-wallpaper"; then
     echo "Warning: stationary wallpaper could not be enabled; existing config preserved." >&2
 fi
 
 else
-    bash "$ROOT/scripts/install-hyprland" "$CONFIG_HOME" "$LOCAL_BIN" "$BACKUP"
-    progress_mark 91 "Preparing Hyprland configuration (experimental)"
+    bash "$ROOT/scripts/deyra-install-hyprland" "$CONFIG_HOME" "$LOCAL_BIN" "$BACKUP"
+    progress_mark 91 "Preparing Hyprland configuration (beta)"
 fi
 # Seed the first wallpaper only if the user has not selected one before.
-STATE_FILE="$STATE_HOME/tqq-niri-rice/current-wallpaper"
+STATE_FILE="$STATE_HOME/deyra-shell/current-wallpaper"
 if [[ ! -s "$STATE_FILE" ]]; then
-    first_wallpaper="$(find "$DATA_HOME/tqq-niri-rice/wallpapers" -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) -print -quit)"
+    first_wallpaper="$(find "$DATA_HOME/deyra-shell/wallpapers" -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) -print -quit)"
     if [[ -n "$first_wallpaper" ]]; then
         mkdir -p "$(dirname "$STATE_FILE")"
         printf '%s\n' "$first_wallpaper" > "$STATE_FILE"
     fi
 fi
 
-"$LOCAL_BIN/configure-fastfetch-autostart"
-if ! bash "$ROOT/scripts/setup-starship"; then
+"$LOCAL_BIN/deyra-configure-fastfetch-autostart"
+if ! bash "$ROOT/scripts/deyra-setup-starship"; then
     echo "Warning: Starship prompt setup skipped; Deyra desktop setup continues." >&2
 fi
 progress_mark 95 "Configuring desktop services"
 
 if [[ -s "$STATE_FILE" && ( "$COMPOSITOR" == niri && -n "${NIRI_SOCKET:-}" || "$COMPOSITOR" == hyprland && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ) ]]; then
-    if ! progress_run 98 "Applying wallpaper" "$LOCAL_BIN/select-wallpaper" --restore; then
+    if ! progress_run 98 "Applying wallpaper" "$LOCAL_BIN/deyra-wallpaper" --restore; then
         echo "Warning: saved wallpaper could not be applied. Check awww/swaybg." >&2
     fi
-    if ! progress_run 99 "Applying desktop colors" "$LOCAL_BIN/tqq-refresh-rice" --startup; then
+    if ! progress_run 99 "Applying desktop colors" "$LOCAL_BIN/deyra-refresh" --startup; then
         echo "Warning: palette could not be applied. Check Matugen." >&2
     fi
 fi
 
-mkdir -p "$STATE_HOME/tqq-niri-rice"
-printf '%s\n' "$COMPOSITOR" > "$STATE_HOME/tqq-niri-rice/installed-compositor"
+mkdir -p "$STATE_HOME/deyra-shell"
+printf '%s\n' "$COMPOSITOR" > "$STATE_HOME/deyra-shell/installed-compositor"
 # Record the checkout and installed commit only after successful installation.
 if command -v git >/dev/null 2>&1 && [[ "$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null || true)" == "$ROOT" ]]; then
-    printf '%s\n' "$ROOT" > "$STATE_HOME/tqq-niri-rice/update-source"
-    git -C "$ROOT" rev-parse HEAD > "$STATE_HOME/tqq-niri-rice/installed-revision"
+    printf '%s\n' "$ROOT" > "$STATE_HOME/deyra-shell/update-source"
+    git -C "$ROOT" rev-parse HEAD > "$STATE_HOME/deyra-shell/installed-revision"
 fi
 
 progress_mark 100 "Installation complete"
 progress_finish
 trap - EXIT
 
-echo "$BRAND installed for $COMPOSITOR. Dashboard: $LOCAL_BIN/tqq-dashboard (Super+Shift+Space)."
+echo "$BRAND installed for $COMPOSITOR. Dashboard: $LOCAL_BIN/deyra-dashboard (Super+Shift+Space)."
 echo "Backup: $BACKUP"
 echo "Installation log: $INSTALL_LOG"
-echo "Run $LOCAL_BIN/check-dependencies to check required commands."
+echo "Run $LOCAL_BIN/deyra-check-dependencies to check required commands."

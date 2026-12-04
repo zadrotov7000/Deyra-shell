@@ -1,7 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
-    "$HOME/.local/bin/deyra-compositor" layout-stream | "$HOME/.local/bin/tqq-core" layout --stdin
-else
-    exec "$HOME/.local/bin/tqq-core" layout "$@"
-fi

@@ -1,13 +1,13 @@
 [package]
-name = "tqq-wallpaper-gallery"
+name = "deyra-wallpaper-gallery"
 version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
-description = "Native Rust wallpaper gallery for TQQ Niri Rice"
+description = "Native Rust wallpaper gallery for Deyra Shell"
 license = "GPL-3.0-or-later"
 
 [[bin]]
-name = "tqq-wallpaper-gallery"
+name = "deyra-wallpaper-gallery"
 path = "src/main.rs"
 
 [dependencies]

@@ -16,11 +16,11 @@ def emit(data):
 
 def workspace_event():
     monitors = query("monitors")
-    active = {m["name"]: m["activeWorkspace"]["id"] for m in monitors}
+    active = {m["name"]: (m.get("activeWorkspace") or {}).get("id") for m in monitors}
     focused = next((m["name"] for m in monitors if m.get("focused")), None)
     workspaces = [
-        {"id": w["id"], "idx": w["id"], "output": w["monitor"],
-         "is_active": active.get(w["monitor"]) == w["id"],
+        {"id": w["id"], "idx": w["id"], "output": w.get("monitor", ""),
+         "is_active": active.get(w.get("monitor")) == w["id"],
          "is_focused": focused == w["monitor"] and active.get(w["monitor"]) == w["id"]}
         for w in query("workspaces") if w["id"] > 0
     ]
@@ -60,7 +60,7 @@ def main():
     if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         os.execvp("niri", ["niri", *args])
     if args == ["msg", "--json", "event-stream"]:
-        stream(workspace_event, {"workspace", "workspacev2", "focusedmon", "focusedmonv2", "createworkspace", "createworkspacev2", "destroyworkspace", "destroyworkspacev2", "moveworkspace", "moveworkspacev2", "monitoradded", "monitorremoved", "configreloaded"})
+        stream(workspace_event, {"workspace", "workspacev2", "focusedmon", "focusedmonv2", "createworkspace", "createworkspacev2", "destroyworkspace", "destroyworkspacev2", "moveworkspace", "moveworkspacev2", "monitoradded", "monitoraddedv2", "monitorremoved", "configreloaded"})
     elif args == ["layout-stream"]:
         stream(keyboard_event, {"activelayout", "configreloaded"})
     elif args == ["msg", "--json", "windows"]:

@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""On-demand GitHub style analyzer; never execute downloaded code."""
+import base64
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+from urllib.request import Request, urlopen
+from urllib.parse import quote
+
+LIMIT = 8 * 1024 * 1024
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "deyra-shell"
+CURRENT = CONFIG / "colors.json"
+OVERRIDE = CONFIG / "style-palette.json"
+BACKUP = CONFIG / "style-original.json"
+ALIASES = {
+    "background": ("background", "bg", "base", "surface", "backgroundcolor", "background_color"),
+    "foreground": ("foreground", "fg", "text", "on_surface", "foregroundcolor", "foreground_color"),
+    "primary": ("primary", "accent", "accent_color", "accentcolor", "color4"),
+    "surface": ("surface", "surface_container", "mantle", "panel", "surface0"),
+    "surface_variant": ("surface_variant", "surface_container_high", "surface1", "surfacehigh"),
+    "muted": ("muted", "on_surface_variant", "subtext0", "comment", "color8"),
+    "secondary": ("secondary", "color5"),
+    "tertiary": ("tertiary", "color6"),
+    "on_primary": ("on_primary", "on_accent"),
+}
+HEX = re.compile(r"#[0-9a-fA-F]{6}\Z")
+REPO = re.compile(r"https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9_.-]{1,100})/?\Z")
+SHA = re.compile(r"[a-f0-9]{40}\Z")
+
+def api(path):
+    req = Request("https://api.github.com/" + path, headers={"User-Agent": "Deyra-Shell-Style-Importer", "Accept": "application/vnd.github+json"})
+    with urlopen(req, timeout=15) as response:
+        payload = response.read(LIMIT + 1)
+    if len(payload) > LIMIT:
+        raise ValueError("GitHub response exceeds the size limit.")
+    return json.loads(payload)
+
+def source(url):
+    match = REPO.fullmatch(url.strip())
+    if not match:
+        raise ValueError("Use a public https://github.com/owner/repository URL.")
+    owner, name = match.groups()
+    if name.lower().endswith(".git"):
+        name = name[:-4]
+    if name in ("", ".", ".."):
+        raise ValueError("Invalid repository name.")
+    prefix = "repos/" + owner + "/" + name
+    metadata = api(prefix)
+    branch = metadata.get("default_branch")
+    if not isinstance(branch, str) or not branch:
+        raise ValueError("Repository has no default branch.")
+    tree = api(prefix + "/git/trees/" + quote(branch, safe="") + "?recursive=1")
+    if tree.get("truncated"):
+        raise ValueError("Repository tree is too large to analyze safely.")
+    return prefix, tree.get("tree", [])
+
+def category(path):
+    s = path.lower()
+    parts = s.split("/")
+    name = parts[-1]
+    if any(p in ("screenshots", "assets", "node_modules", "vendor", ".git") for p in parts):
+        return None
+    if name.endswith((".png", ".jpg", ".jpeg", ".webp")):
+        return "wallpaper" if "wallpaper" in s else None
+    if not name.endswith((".qml", ".json", ".jsonc", ".css", ".toml", ".conf", ".kdl", ".lua", ".sh", ".js", ".yaml", ".yml")):
+        return None
+    for role, words in (
+        ("lock screen", ("lockscreen", "lock-screen", "lock.qml", "/lock/")),
+        ("launcher", ("launcher", "fuzzel", "rofi")),
+        ("control center", ("dashboard", "controlcenter", "control-center", "quicksettings")),
+        ("notifications", ("notification", "dunst", "swaync")),
+        ("window switcher", ("switcher", "alttab")),
+        ("dock", ("dock",)),
+        ("palette/theme", ("palette", "colors", "colours", "theme", "matugen")),
+        ("bar", ("waybar", "/bar/", "bar.qml", "statusbar", "status-bar", "-bar/")),
+        ("compositor", ("hyprland", "niri", "sway/")),
+        ("installer", ("install", "bootstrap")),
+        ("wallpaper", ("wallpaper",)),
+    ):
+        if any(word in s for word in words):
+            return role
+    return "QML component" if name.endswith(".qml") else None
+
+def analyze(tree):
+    files, candidates = {}, []
+    for item in tree:
+        if item.get("type") != "blob" or item.get("mode") not in ("100644", "100755"):
+            continue
+        path = item.get("path", "")
+        role = category(path)
+        if not role:
+            continue
+        group = files.setdefault(role, [])
+        if len(group) < 12:
+            group.append(path)
+        if role == "palette/theme" and path.lower().endswith((".json", ".css", ".qml")) and 0 < item.get("size", 0) <= 256 * 1024 and SHA.fullmatch(item.get("sha", "")):
+            candidates.append({"path": path, "sha": item["sha"]})
+    candidates.sort(key=lambda c: (not c["path"].endswith(".json"), len(c["path"]), c["path"]))
+    return files, candidates[:40]
+
+def flatten(obj, found, depth=0):
+    if not isinstance(obj, dict) or depth > 12:
+        return
+    for key, value in obj.items():
+        name = str(key).lower().replace("-", "_")
+        if isinstance(value, str) and HEX.fullmatch(value):
+            found.setdefault(name, value.lower())
+        elif isinstance(value, dict):
+            flatten(value, found, depth + 1)
+
+def parse_palette(text):
+    found = {}
+    try:
+        flatten(json.loads(text), found)
+    except (ValueError, RecursionError):
+        pass
+    for match in re.finditer(r'(?im)(?:@define-color\s+|--|(?:readonly\s+)?property\s+color\s+)([a-z_][\w-]*)\s*[:=]?\s*["\x27]?(#[0-9a-f]{6})(?![0-9a-f])', text):
+        found.setdefault(match[1].lower().replace("-", "_"), match[2].lower())
+    result = {}
+    for key, aliases in ALIASES.items():
+        for alias in aliases:
+            if alias in found:
+                result[key] = found[alias]
+                break
+    if not all(key in result for key in ("background", "foreground", "primary")):
+        raise ValueError("No compatible literal background, foreground and accent colors in this file. Select another palette.")
+    bg, fg, accent = (result[k] for k in ("background", "foreground", "primary"))
+    for key, default in {"surface": bg, "surface_variant": bg, "muted": fg, "secondary": accent, "tertiary": accent, "on_primary": bg}.items():
+        result.setdefault(key, default)
+    return result
+
+def validate(data):
+    if set(data) != set(ALIASES) or not all(isinstance(v, str) and HEX.fullmatch(v) for v in data.values()):
+        raise ValueError("Invalid local palette.")
+    return data
+
+def safe(path):
+    for parent in (path, *path.parents):
+        if parent.is_symlink():
+            raise ValueError("Refusing symlink-managed configuration: " + str(parent))
+
+def write(path, data):
+    safe(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
+        temp = Path(handle.name)
+        try:
+            json.dump(data, handle, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+def read(path):
+    safe(path)
+    with path.open() as handle:
+        return validate(json.load(handle))
+
+def run(args):
+    action = args[0] if args else ""
+    if action == "self-test":
+        p = parse_palette('{"background":"#101010","foreground":"#eeeeee","accent":"#abcdef"}')
+        assert p["primary"] == "#abcdef" and len(p) == 9
+        assert parse_palette("@define-color bg #101010;\n@define-color fg #eeeeee;\n@define-color accent #abcdef;") == p
+        assert category("quickshell/foo-bar/shell.qml") == "bar"
+        return {"message": "Importer self-test passed."}
+    if action in ("inspect", "apply"):
+        if len(args) != (2 if action == "inspect" else 3):
+            raise ValueError("Missing repository URL or palette path.")
+        prefix, tree = source(args[1])
+        files, candidates = analyze(tree)
+        if action == "inspect":
+            return {"message": "Detected components; select a static palette file.", "components": files, "candidates": candidates}
+        candidate = next((c for c in candidates if c["path"] == args[2]), None)
+        if candidate is None:
+            raise ValueError("Select a detected palette file.")
+        blob = api(prefix + "/git/blobs/" + candidate["sha"])
+        if blob.get("encoding") != "base64" or blob.get("size", 0) > 256 * 1024:
+            raise ValueError("Unsupported palette blob.")
+        palette = parse_palette(base64.b64decode(blob["content"]).decode("utf-8"))
+    elif action not in ("restore", "reapply"):
+        raise ValueError("Usage: deyra-style-importer inspect URL | apply URL PATH | restore")
+    safe(CONFIG)
+    CONFIG.mkdir(parents=True, exist_ok=True)
+    lock = CONFIG / "style.lock"
+    safe(lock)
+    with lock.open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        if action == "apply":
+            if not OVERRIDE.exists():
+                write(BACKUP, read(CURRENT))
+            write(OVERRIDE, palette)
+            write(CURRENT, palette)
+            return {"message": "Palette applied. Deyra components remain unchanged."}
+        if action == "reapply":
+            if OVERRIDE.exists():
+                write(CURRENT, read(OVERRIDE))
+            return {"message": "Palette refreshed."}
+        if OVERRIDE.exists():
+            write(CURRENT, read(BACKUP))
+            safe(OVERRIDE)
+            OVERRIDE.unlink()
+            BACKUP.unlink(missing_ok=True)
+        return {"message": "Original palette restored."}
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(run(sys.argv[1:]), ensure_ascii=False))
+    except Exception as error:
+        print(json.dumps({"error": str(error)}, ensure_ascii=False))
+        sys.exit(1)

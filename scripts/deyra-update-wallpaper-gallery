@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+BIN="$HOME/.local/bin"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/deyra-shell"
+mkdir -p "$BIN" "$STATE/backups"
+backup="$(mktemp -d "$STATE/backups/gallery-XXXXXX")"
+for name in deyra-wallpaper-gallery deyra-wallpaper; do
+    if [[ -L "$BIN/$name" ]]; then echo "Symlink-managed file: $BIN/$name" >&2; exit 1; fi
+    if [[ -f "$BIN/$name" ]]; then cp -p "$BIN/$name" "$backup/$name"; fi
+done
+bash -n "$ROOT/scripts/deyra-wallpaper"
+bash "$ROOT/scripts/deyra-build-wallpaper-gallery" "$BIN/deyra-wallpaper-gallery"
+tmp="$(mktemp "$BIN/.deyra-wallpaper.XXXXXX")"
+trap 'rm -f -- "$tmp"' EXIT
+install -m 0755 "$ROOT/scripts/deyra-wallpaper" "$tmp"
+mv -fT -- "$tmp" "$BIN/deyra-wallpaper"
+echo "Updated wallpaper carousel. Press Super+B. Backup: $backup"

@@ -60,8 +60,8 @@ static int has_airplane(void) {
     const char *state = getenv("XDG_STATE_HOME"), *home = getenv("HOME");
     char path[PATH_MAX];
     int n;
-    if (state && *state) n = snprintf(path, sizeof path, "%s/tqq-niri-rice/airplane-previous.json", state);
-    else if (home && *home) n = snprintf(path, sizeof path, "%s/.local/state/tqq-niri-rice/airplane-previous.json", home);
+    if (state && *state) n = snprintf(path, sizeof path, "%s/deyra-shell/airplane-previous.json", state);
+    else if (home && *home) n = snprintf(path, sizeof path, "%s/.local/state/deyra-shell/airplane-previous.json", home);
     else return 0;
     return n >= 0 && (size_t)n < sizeof path && exists(path);
 }

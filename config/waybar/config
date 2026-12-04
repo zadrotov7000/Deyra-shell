@@ -23,8 +23,8 @@
   "custom/launcher": {
     "format": "",
     "tooltip": true,
-    "tooltip-format": "TQQ Application Launcher",
-    "on-click": "$HOME/.local/bin/tqq-launcher"
+    "tooltip-format": "DEYRA Application Launcher",
+    "on-click": "$HOME/.local/bin/deyra-launcher"
   },
   "niri/workspaces": {
     "format": "{icon}",
@@ -42,7 +42,7 @@
   "clock": {
     "format": "  {:%H:%M  ·  %d %b}",
     "tooltip-format": "<big>{:%A, %d %B %Y}</big>\\n<tt>{:%H:%M:%S}</tt>",
-    "on-click": "$HOME/.local/bin/tqq-dashboard"
+    "on-click": "$HOME/.local/bin/deyra-dashboard"
   },
   "disk": {
     "path": "/",
@@ -63,7 +63,7 @@
     "format-ethernet": "  LAN",
     "format-disconnected": "  offline",
     "tooltip-format": "{essid}: {ipaddr}/{cidr}",
-    "on-click": "$HOME/.local/bin/tqq-wifi",
+    "on-click": "$HOME/.local/bin/deyra-wifi",
     "interval": 5
   },
   "tray": {
@@ -84,7 +84,7 @@
   },
   "reload_style_on_change": true,
   "custom/language": {
-    "exec": "$HOME/.local/bin/tqq-layout",
+    "exec": "$HOME/.local/bin/deyra-layout",
     "return-type": "json",
     "format": "{}",
     "on-click": "niri msg action switch-layout next",

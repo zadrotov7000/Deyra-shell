@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Update lock screen and Control Center only. No Niri or system package edits.
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+LOCAL_BIN="$HOME/.local/bin"
+STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}/deyra-shell"
+BACKUP="$STATE_HOME/backups/lock-screen-$(date +%Y%m%d-%H%M%S)-$$"
+
+mkdir -p "$BACKUP" "$LOCAL_BIN"
+chmod 700 "$BACKUP"
+
+bash -n "$ROOT/scripts/deyra-lock-screen"
+bash -n "$ROOT/scripts/deyra-avatar"
+python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$ROOT/scripts/deyra-system-updater"
+python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$ROOT/scripts/deyra-shell-updater"
+stage="$(mktemp -d "$STATE_HOME/core-build.XXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+bash "$ROOT/scripts/deyra-build-core" "$stage/deyra-core"
+bash "$ROOT/scripts/deyra-build-system-status" "$stage/deyra-system-status"
+
+for panel in deyra-lock deyra-dashboard; do
+    source="$ROOT/quickshell/$panel/shell.qml"
+    target_dir="$CONFIG_HOME/quickshell/$panel"
+    target="$target_dir/shell.qml"
+    if [[ ! -s "$source" || -L "$target" ]]; then
+        echo "Missing source or symlink-managed target: $target" >&2
+        exit 1
+    fi
+done
+if [[ -L "$LOCAL_BIN/deyra-avatar" || -L "$LOCAL_BIN/deyra-lock-screen" || -L "$LOCAL_BIN/deyra-core" || -L "$LOCAL_BIN/deyra-shell-updater" || -L "$LOCAL_BIN/deyra-system-updater" || -L "$LOCAL_BIN/deyra-system-status" ]]; then
+    echo "A DEYRA launcher is symlink-managed; refusing to overwrite it." >&2
+    exit 1
+fi
+
+for panel in deyra-lock deyra-dashboard; do
+    source="$ROOT/quickshell/$panel/shell.qml"
+    target_dir="$CONFIG_HOME/quickshell/$panel"
+    mkdir -p "$target_dir"
+    if [[ -f "$target_dir/shell.qml" ]]; then
+        cp -p -- "$target_dir/shell.qml" "$BACKUP/$panel-shell.qml"
+    fi
+    install -m 0644 -- "$source" "$target_dir/shell.qml"
+done
+if [[ -f "$LOCAL_BIN/deyra-avatar" ]]; then
+    cp -p -- "$LOCAL_BIN/deyra-avatar" "$BACKUP/deyra-avatar"
+fi
+if [[ -f "$LOCAL_BIN/deyra-core" ]]; then cp -p "$LOCAL_BIN/deyra-core" "$BACKUP/deyra-core"; fi
+# Replace atomically, since the current bar may still have the old ELF open.
+mv -fT -- "$stage/deyra-core" "$LOCAL_BIN/deyra-core"
+if [[ -f "$LOCAL_BIN/deyra-system-status" ]]; then cp -p "$LOCAL_BIN/deyra-system-status" "$BACKUP/deyra-system-status"; fi
+mv -fT -- "$stage/deyra-system-status" "$LOCAL_BIN/deyra-system-status"
+install -m 0755 "$ROOT/scripts/deyra-avatar" "$LOCAL_BIN/deyra-avatar"
+if [[ -f "$LOCAL_BIN/deyra-lock-screen" ]]; then
+    cp -p -- "$LOCAL_BIN/deyra-lock-screen" "$BACKUP/deyra-lock-screen"
+fi
+install -m 0755 "$ROOT/scripts/deyra-lock-screen" "$LOCAL_BIN/deyra-lock-screen"
+
+if [[ -f "$LOCAL_BIN/deyra-shell-updater" ]]; then
+    cp -p -- "$LOCAL_BIN/deyra-shell-updater" "$BACKUP/deyra-shell-updater"
+fi
+install -m 0755 "$ROOT/scripts/deyra-shell-updater" "$LOCAL_BIN/deyra-shell-updater"
+if [[ -f "$LOCAL_BIN/deyra-system-updater" ]]; then
+    cp -p -- "$LOCAL_BIN/deyra-system-updater" "$BACKUP/deyra-system-updater"
+fi
+install -m 0755 "$ROOT/scripts/deyra-system-updater" "$LOCAL_BIN/deyra-system-updater"
+if command -v git >/dev/null 2>&1 && [[ "$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null || true)" == "$ROOT" ]]; then
+    printf '%s\n' "$ROOT" > "$STATE_HOME/update-source"
+fi
+
+echo "DEYRA lock screen and Control Center (including Rice Updater) updated."
+echo "Backup: $BACKUP"
+echo "Close and reopen Control Center to load the new profile settings."

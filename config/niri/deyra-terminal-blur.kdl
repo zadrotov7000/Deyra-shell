@@ -1,0 +1,12 @@
+// DEYRA terminal background blur. Niri 26.04+.
+// Xray blurs the wallpaper once instead of repeatedly blurring other windows.
+window-rule {
+    match app-id="(?i)^(kitty|net[.]kovidgoyal[.]kitty|ghostty|com[.]mitchellh[.]ghostty)$"
+    draw-border-with-background false
+    background-effect {
+        blur true
+        xray true
+        noise 0.015
+        saturation 1.15
+    }
+}

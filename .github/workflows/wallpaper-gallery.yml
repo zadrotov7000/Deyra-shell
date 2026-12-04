@@ -1,4 +1,4 @@
-name: TQQ configuration and wallpaper gallery checks
+name: DEYRA configuration and wallpaper gallery checks
 
 on:
   push:
@@ -42,23 +42,25 @@ jobs:
           components: rustfmt
       - name: Validate shell scripts
         run: |
-          for script in install.sh scripts/installer-ui scripts/select-wallpaper scripts/build-wallpaper-gallery scripts/check-dependencies scripts/install-dependencies scripts/tqq-dashboard scripts/tqq-region scripts/tqq-lock-screen scripts/install-hyprland scripts/tqq-layout; do bash -n "$script" || exit 1; done
+          for script in install.sh scripts/deyra-installer-ui scripts/deyra-wallpaper scripts/deyra-build-wallpaper-gallery scripts/deyra-check-dependencies scripts/deyra-install-dependencies scripts/deyra-dashboard scripts/deyra-region scripts/deyra-lock-screen scripts/deyra-install-hyprland scripts/deyra-layout; do bash -n "$script" || exit 1; done
       - name: Smoke test installer UI
         run: |
-          source scripts/installer-ui
+          source scripts/deyra-installer-ui
           BRAND="Deyra Shell" EDITION="TEST" installer_banner
           BRAND="Deyra Shell" progress_render 0 "Starting"
           BRAND="Deyra Shell" progress_render 100 "Done"
       - name: Validate Python scripts
         run: |
-          python3 -m py_compile scripts/integrate-niri.py scripts/tqq-system scripts/tqq-wallpapers scripts/tqq-rice-updater scripts/tqq-system-updater scripts/deyra-compositor
+          python3 -m py_compile scripts/deyra-integrate-niri.py scripts/deyra-system scripts/deyra-wallpapers scripts/deyra-shell-updater scripts/deyra-system-updater scripts/deyra-compositor scripts/deyra-style-importer
+      - name: Test static palette importer
+        run: python3 scripts/deyra-style-importer self-test
       - name: Test experimental Hyprland include generation
         run: |
           tmp="$(mktemp -d)"
           mkdir -p "$tmp/config/hypr"
           printf '# user config\n' > "$tmp/config/hypr/hyprland.conf"
-          bash scripts/install-hyprland "$tmp/config" "$tmp/bin" "$tmp/backup"
-          grep -q 'tqq-launcher' "$tmp/config/hypr/deyra-shell.conf"
+          bash scripts/deyra-install-hyprland "$tmp/config" "$tmp/bin" "$tmp/backup"
+          grep -q 'deyra-launcher' "$tmp/config/hypr/deyra-shell.conf"
           grep -q 'hl.bind' "$tmp/config/hypr/deyra-shell.lua"
           test "$(cat "$tmp/config/hypr/hyprland.conf")" = '# user config'
       - name: Validate JSON configs
@@ -68,11 +70,11 @@ jobs:
         run: |
           tmp="$(mktemp -d)"
           printf 'binds {\n    Super+Space { spawn "fuzzel"; }\n    Super+Return { spawn "kitty"; }\n}\n' > "$tmp/config.kdl"
-          python3 scripts/integrate-niri.py "$tmp/config.kdl" "$tmp/bin"
-          grep -q 'Mod+D .*tqq-launcher' "$tmp/config.kdl"
-          grep -q 'TQQ Dashboard.*spawn .*tqq-dashboard' "$tmp/config.kdl"
+          python3 scripts/deyra-integrate-niri.py "$tmp/config.kdl" "$tmp/bin"
+          grep -q 'Mod+D .*deyra-launcher' "$tmp/config.kdl"
+          grep -q 'DEYRA Dashboard.*spawn .*deyra-dashboard' "$tmp/config.kdl"
           ! grep -q 'Super+Space .*spawn "fuzzel"' "$tmp/config.kdl"
-          grep -q 'Mod+Return .*tqq-terminal' "$tmp/config.kdl"
+          grep -q 'Mod+Return .*deyra-terminal' "$tmp/config.kdl"
       - name: Format Rust source
         run: cargo fmt --manifest-path wallpaper-gallery/Cargo.toml -- --check
       - name: Check Rust code

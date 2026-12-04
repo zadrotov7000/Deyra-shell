@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+export DEYRA_ROOT="$ROOT"
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+if [[ -z "${NIRI_SOCKET:-}" ]]; then
+    echo "Run inside Niri, not Budgie." >&2; exit 1
+fi
+command -v quickshell >/dev/null
+command -v niri >/dev/null
+command -v python3 >/dev/null
+state="${XDG_STATE_HOME:-$HOME/.local/state}/deyra-shell"
+mkdir -p "$state"
+exec 9>"$state/deyra-update-bar.lock"
+flock -n 9 || { echo "Another bar update is running."; exit 1; }
+# Build into a staging directory; no installed files change if Cargo fails.
+stage="$(mktemp -d "$state/core-build.XXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+bash "$ROOT/scripts/deyra-build-core" "$stage/deyra-core"
+export DEYRA_CORE_STAGE="$stage/deyra-core"
+
+# Prepare assets and a validated candidate startup configuration. Waybar stays
+# running until Quickshell reports a live IPC endpoint.
+backup="$(python3 - <<'PY'
+import datetime, os, re, shutil, subprocess, tempfile
+from pathlib import Path
+root = Path(os.environ["DEYRA_ROOT"])
+home = Path.home()
+config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+state = Path(os.environ.get("XDG_STATE_HOME") or home / ".local/state") / "deyra-shell"
+backup = state / "backups" / ("quickshell-bar-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+niri = config / "niri/config.kdl"
+if not niri.is_file():
+    raise SystemExit("Niri config missing.")
+assets = {
+    config / "quickshell/deyra-bar/shell.qml": root / "quickshell/deyra-bar/shell.qml",
+    config / "quickshell/deyra-language/shell.qml": root / "quickshell/deyra-language/shell.qml",
+    config / "quickshell/deyra-dashboard/shell.qml": root / "quickshell/deyra-dashboard/shell.qml",
+    config / "matugen/templates/deyra-colors.json": root / "config/matugen/templates/deyra-colors.json",
+}
+for name in ("deyra-bar-stats", "deyra-bar-settings", "deyra-layout", "deyra-avatar", "deyra-refresh"):
+    assets[home / ".local/bin" / name] = root / "scripts" / name
+assets[home / ".local/bin/deyra-core"] = Path(os.environ["DEYRA_CORE_STAGE"])
+for path in [niri, *assets]:
+    if path.is_symlink() or any(p.is_symlink() for p in path.parents):
+        raise SystemExit(f"Symlink-managed path; no changes made: {path}")
+text = niri.read_text()
+text = re.sub(r'(?m)^[ \t]*(?:spawn-at-startup|spawn-sh-at-startup)[ \t]+"waybar"[ \t]*;?[ \t]*(?://[^\n]*)?(?:\n|$)', "", text)
+for name in ("deyra-bar", "deyra-language"):
+    line = f'spawn-at-startup "quickshell" "--no-duplicate" "--config" "{name}"'
+    if line not in [l.strip() for l in text.splitlines()]:
+        text = text.rstrip() + "\n" + line + "\n"
+backup.mkdir(parents=True, mode=0o700)
+shutil.copy2(niri, backup / "niri-original.kdl")
+with tempfile.NamedTemporaryFile(mode="w", suffix=".kdl", dir=niri.parent, delete=False) as tmp:
+    tmp.write(text)
+    candidate = Path(tmp.name)
+try:
+    subprocess.run(["niri","validate","--config",str(candidate)], check=True, stdout=subprocess.DEVNULL)
+finally:
+    candidate.unlink(missing_ok=True)
+(backup / "niri-candidate.kdl").write_text(text)
+for target, source in assets.items():
+    if not source.is_file():
+        raise SystemExit(f"Missing source: {source}")
+    if target.exists():
+        dest = backup / ("local-bin" if target.parent == home / ".local/bin" else "config") / (target.name if target.parent == home / ".local/bin" else target.relative_to(config))
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(target, dest)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+        tmp.write(source.read_bytes())
+        candidate = Path(tmp.name)
+    try:
+        candidate.chmod(0o755 if target.parent == home / ".local/bin" else 0o644)
+        candidate.replace(target)
+    finally:
+        candidate.unlink(missing_ok=True)
+print(backup)
+PY
+)"
+deyra-bar-settings init
+# Import the existing third Matugen color immediately, without regenerating
+# wallpapers or restarting unrelated desktop components.
+python3 - <<'PYPALETTE'
+import json, os, re, tempfile
+from pathlib import Path
+import shutil
+config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+path = config / "deyra-shell/colors.json"
+try:
+    if path.is_symlink() or any(p.is_symlink() for p in path.parents):
+        raise ValueError("symlink-managed palette")
+    palette = json.loads(path.read_text())
+    match = re.search(r"@define-color\s+tertiary\s+(#[0-9a-fA-F]{6})\s*;", (config / "waybar/colors.css").read_text())
+    if isinstance(palette, dict) and "tertiary" not in palette and match:
+        palette["tertiary"] = match.group(1)
+        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
+            json.dump(palette, tmp, indent=2)
+            tmp.write("\n")
+            candidate = Path(tmp.name)
+        try:
+            shutil.copymode(path, candidate)
+            candidate.replace(path)
+        finally:
+            candidate.unlink(missing_ok=True)
+except (OSError, ValueError, TypeError):
+    pass
+PYPALETTE
+# Restart only the old DEYRA bar instance when installing new code.
+quickshell --config deyra-bar kill >/dev/null 2>&1 || true
+nohup quickshell --no-duplicate --config deyra-bar >>"$state/bar.log" 2>&1 </dev/null 9>&- &
+ready=0
+for attempt in {1..50}; do
+    if quickshell --config deyra-bar ipc call deyraBar ready >/dev/null 2>&1; then ready=1; break; fi
+    sleep 0.15
+done
+if (( ! ready )); then
+    echo "New bar failed to start. Existing Niri startup was not changed." >&2
+    tail -n 35 "$state/bar.log" >&2
+    if ! pgrep -u "$(id -u)" -x waybar >/dev/null && command -v waybar >/dev/null; then
+        nohup waybar >>"$state/waybar-fallback.log" 2>&1 </dev/null 9>&- &
+    fi
+    echo "Backup: $backup" >&2
+    exit 1
+fi
+# Commit only the validated startup change, without touching keybindings.
+python3 - "$backup" <<'PY'
+from pathlib import Path
+import os, shutil, sys, tempfile
+backup = Path(sys.argv[1])
+config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "niri/config.kdl"
+if config.read_bytes() != (backup / "niri-original.kdl").read_bytes():
+    raise SystemExit("Niri config changed during update; not overwritten.")
+with tempfile.NamedTemporaryFile(dir=config.parent, delete=False) as tmp:
+    tmp.write((backup / "niri-candidate.kdl").read_bytes())
+    candidate = Path(tmp.name)
+try:
+    shutil.copymode(config, candidate)
+    candidate.replace(config)
+finally:
+    candidate.unlink(missing_ok=True)
+PY
+pkill -u "$(id -u)" -x waybar >/dev/null 2>&1 || true
+quickshell --config deyra-language kill >/dev/null 2>&1 || true
+nohup quickshell --no-duplicate --config deyra-language >>"$state/language-osd.log" 2>&1 </dev/null 9>&- &
+quickshell --config deyra-bar ipc call deyraBar reloadPalette >/dev/null 2>&1 || true
+echo "DEYRA Quickshell bar installed. Open Control Center → gear to select modules."
+echo "Backups: $backup"
+echo "Log: $state/bar.log"

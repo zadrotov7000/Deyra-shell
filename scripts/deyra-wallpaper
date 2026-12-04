@@ -1,0 +1,220 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+
+wallpaper_dir="${WALLPAPER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/deyra-shell/wallpapers}"
+state_home="${XDG_STATE_HOME:-$HOME/.local/state}/deyra-shell"
+state_file="$state_home/current-wallpaper"
+config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+picker="${WALLPAPER_PICKER:-$HOME/.local/bin/deyra-wallpaper-gallery}"
+
+notify() {
+    command -v notify-send >/dev/null 2>&1 && notify-send "Deyra Shell" "$1" || true
+}
+
+# Match only the old rice's exact swaybg invocation (including legacy installs).
+stop_previous_swaybg() {
+    local previous="$1" keep="$2" pid
+    local -a args
+    [[ -n "$previous" ]] || return 0
+    while IFS= read -r pid; do
+        [[ "$pid" != "$keep" && -r "/proc/$pid/cmdline" ]] || continue
+        args=()
+        mapfile -d '' -t args < "/proc/$pid/cmdline" 2>/dev/null || continue
+        if [[ "${#args[@]}" == 5 && "${args[0]##*/}" == swaybg &&
+              "${args[1]}" == -i && "${args[2]}" == "$previous" &&
+              "${args[3]}" == -m && "${args[4]}" == fill ]]; then
+            kill -TERM "$pid" 2>/dev/null || true
+        fi
+    done < <(pgrep -u "$UID" -x swaybg || true)
+}
+
+set_wallpaper() (
+    local image="$1" mode="${2:-change}" previous="" backend="" candidate query="" started=0 attempt new_pid
+    [[ -f "$image" && -r "$image" ]] || { notify "Can't read wallpaper: $image"; return 1; }
+    image="$(realpath -- "$image")"
+    mkdir -p "$state_home" "$config_home/deyra-shell"
+    # Separate from the picker toggle and palette locks.
+    exec 7>"$state_home/wallpaper-apply.lock"
+    flock 7
+    if [[ -r "$state_file" ]]; then
+        IFS= read -r previous < "$state_file" || true
+    fi
+
+    for candidate in awww swww; do
+        if command -v "$candidate" >/dev/null 2>&1 && query="$("$candidate" query 2>/dev/null)" && [[ -n "$query" ]]; then
+            backend="$candidate"
+            break
+        fi
+    done
+    if [[ -z "$backend" ]]; then
+        for candidate in awww swww; do
+            if command -v "$candidate" >/dev/null 2>&1 && command -v "$candidate-daemon" >/dev/null 2>&1; then
+                backend="$candidate"
+                nohup "$backend-daemon" >>"$state_home/wallpaper.log" 2>&1 </dev/null 7>&- &
+                started=1
+                for attempt in {1..50}; do
+                    if query="$("$backend" query 2>/dev/null)" && [[ -n "$query" ]]; then break; fi
+                    sleep 0.1
+                done
+                break
+            fi
+        done
+    fi
+
+    if [[ -n "$backend" ]]; then
+        if ! query="$("$backend" query 2>>"$state_home/wallpaper.log")" || [[ -z "$query" ]]; then
+            notify "Wallpaper daemon is not ready. See wallpaper.log."
+            return 1
+        fi
+        # Seed the previous picture if the animated daemon is new or has no image.
+        if [[ "$mode" != restore && "$previous" != "$image" && -f "$previous" &&
+              ( "$started" == 1 || "${query,,}" != *image:* ) ]]; then
+            if ! "$backend" img --transition-type none -- "$previous" >>"$state_home/wallpaper.log" 2>&1; then
+                notify "Could not seed the previous wallpaper. See wallpaper.log."
+                return 1
+            fi
+            sleep 0.2
+        fi
+        if [[ "$mode" == restore || -z "$previous" || "$previous" == "$image" ]]; then
+            if ! "$backend" img --transition-type none -- "$image" >>"$state_home/wallpaper.log" 2>&1; then
+                notify "Wallpaper could not be loaded. See wallpaper.log."
+                return 1
+            fi
+            sleep 0.2
+        else
+            # Keep the existing daemon alive and reveal the new image from its center.
+            if ! "$backend" img --filter Bilinear --transition-type center --transition-duration 0.95 --transition-fps 60 -- "$image" >>"$state_home/wallpaper.log" 2>&1; then
+                notify "Wallpaper transition failed. See wallpaper.log."
+                return 1
+            fi
+            # Give the replacement time to display before retiring a legacy swaybg.
+            sleep 1
+        fi
+        stop_previous_swaybg "$previous" ""
+    elif command -v swaybg >/dev/null 2>&1; then
+        # Static fallback: start the new surface before retiring the old one.
+        # swaybg cannot animate; keep it for systems without an animated daemon.
+        nohup swaybg -i "$image" -m fill >>"$state_home/wallpaper.log" 2>&1 </dev/null 7>&- &
+        new_pid=$!
+        sleep 0.5
+        if ! kill -0 "$new_pid" 2>/dev/null; then
+            notify "Wallpaper could not be loaded. See wallpaper.log."
+            return 1
+        fi
+        stop_previous_swaybg "$previous" "$new_pid"
+        if [[ "$mode" != restore ]]; then
+            notify "Static wallpaper applied. Install awww or swww for transitions."
+        fi
+    else
+        notify "Install awww, swww or swaybg to display wallpapers."
+        return 1
+    fi
+
+    # Only publish the new path after the wallpaper backend accepted it.
+    printf '%s\n' "$image" > "$state_file.tmp"
+    mv -f -- "$state_file.tmp" "$state_file"
+
+    if [[ "$mode" != restore ]]; then
+        # Palette-only refresh: no wallpaper reset, no compositor restart.
+        if ! "$HOME/.local/bin/deyra-refresh" --wallpaper; then
+            notify "Wallpaper changed, but colors could not be updated. See matugen.log."
+            return 0
+        fi
+    fi
+    notify "Wallpaper changed."
+)
+
+case "${1:-pick}" in
+    --restore|restore)
+        if [[ -r "$state_file" ]]; then
+            IFS= read -r saved_image < "$state_file" || true
+            [[ -n "${saved_image:-}" ]] && set_wallpaper "$saved_image" restore
+        fi
+        exit 0
+        ;;
+    --set|set)
+        [[ $# -ge 2 ]] || { echo "Usage: $0 --set IMAGE" >&2; exit 2; }
+        set_wallpaper "$2"
+        exit
+        ;;
+    pick) ;;
+    *) echo "Usage: $0 [pick|--restore|--set IMAGE]" >&2; exit 2 ;;
+esac
+
+if [[ ! -d "$wallpaper_dir" ]]; then
+    notify "Wallpaper folder not found: $wallpaper_dir"
+    exit 1
+fi
+
+mapfile -d '' wallpapers < <(
+    find "$wallpaper_dir" -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) -print0 | sort -z
+)
+
+if ((${#wallpapers[@]} == 0)); then
+    notify "No images found in $wallpaper_dir"
+    exit 1
+fi
+
+if [[ ! -x "$picker" ]]; then
+    notify "Wallpaper preview picker not found: $picker"
+    exit 1
+fi
+# Escape is handled by the GTK picker itself. Mod+B now toggles that one picker.
+# The lock prevents repeated presses from creating duplicate overlay windows.
+if ! command -v flock >/dev/null 2>&1; then
+    echo "Install util-linux (flock) for DEYRA wallpaper toggle." >&2
+    exit 1
+fi
+mkdir -p "$state_home"
+exec 9>"$state_home/gallery-toggle.lock"
+gallery_pid_file="$state_home/gallery-toggle.pid"
+if ! flock -n 9; then
+    # Another invocation is opening or waiting for the picker; ask it to close.
+    for attempt in {1..30}; do
+        owner=""
+        if [[ -r "$gallery_pid_file" ]]; then
+            IFS= read -r owner < "$gallery_pid_file" || true
+        fi
+        if [[ "$owner" =~ ^[0-9]+$ ]] && kill -0 "$owner" 2>/dev/null; then
+            kill -USR1 "$owner" 2>/dev/null || true
+            break
+        fi
+        sleep 0.025
+    done
+    exit 0
+fi
+
+gallery_closing=0
+gallery_pid=0
+close_gallery() {
+    (( gallery_closing == 0 )) || return 0
+    gallery_closing=1
+    if (( gallery_pid > 0 )); then
+        kill -TERM "$gallery_pid" 2>/dev/null || true
+    fi
+}
+trap close_gallery USR1
+printf '%s\n' "$" > "$gallery_pid_file"
+selection_file="$(mktemp "$state_home/.gallery-result.XXXXXXXX")"
+"$picker" "$wallpaper_dir" "$state_file" > "$selection_file" 9>&- &
+gallery_pid=$!
+if (( gallery_closing )); then
+    kill -TERM "$gallery_pid" 2>/dev/null || true
+fi
+wait "$gallery_pid" || true
+# A trapped USR1 interrupts Bash wait before the GTK exit animation finishes.
+# Retain the toggle lock until the actual picker process exits.
+while kill -0 "$gallery_pid" 2>/dev/null; do
+    wait "$gallery_pid" || true
+done
+trap - USR1
+selected="$(cat "$selection_file")"
+rm -f -- "$selection_file" "$gallery_pid_file"
+flock -u 9
+exec 9>&-
+# Close via Mod+B or Escape does not select/apply a wallpaper.
+if (( gallery_closing )); then exit 0; fi
+[[ -n "$selected" ]] || exit 0
+set_wallpaper "$selected"

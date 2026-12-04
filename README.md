@@ -1,8 +1,10 @@
-# Deyra Shell
+# Deyra Shell — Beta
 
 A lightweight, customizable Wayland desktop shell designed for everyday use, including low-end laptops. Built with Quickshell (QML), Rust and C, Deyra Shell combines animated desktop panels, wallpaper-driven colors and integrated system controls.
 
-**Niri · Hyprland (experimental) · Quickshell · QML · Rust · C · GTK4 · Matugen**
+**Status: public beta. Expect bugs and incomplete features; report reproducible issues.**
+
+**Niri · Hyprland (beta) · Quickshell · QML · Rust · C · GTK4 · Matugen**
 
 ## Features
 
@@ -24,7 +26,7 @@ A lightweight, customizable Wayland desktop shell designed for everyday use, inc
 | Compositor | Status |
 | --- | --- |
 | Niri | Primary supported compositor |
-| Hyprland | Experimental integration |
+| Hyprland | Beta integration |
 
 Hyprland support includes separate configuration files, a compositor IPC adapter and shell shortcuts. Runtime compatibility is not fully tested. Niri-specific window effects and native terminal blur are not available on Hyprland.
 
@@ -40,7 +42,7 @@ cd Deyra-shell
 bash install.sh
 ```
 
-The terminal installer displays a battery-style progress indicator and lets you choose Niri or experimental Hyprland integration. It checks dependencies, offers to install missing ones and backs up affected configuration files.
+The terminal installer displays a battery-style progress indicator and lets you choose Niri or beta Hyprland integration. It checks dependencies, offers to install missing ones and backs up affected configuration files.
 
 ### Installer options
 
@@ -73,6 +75,14 @@ Existing compositor configuration may affect shortcut availability. Niri integra
 
 Add your wallpapers through the gallery or place images in the repository's `wallpapers/` directory before installation. Existing user wallpapers are preserved. Matugen generates matching colors for the shell, terminals and notifications when a wallpaper changes.
 
+## GitHub Style Importer (v0.1)
+
+Open Control Center → System → GitHub Style Importer, or run `quickshell --config deyra-style-importer`. Paste a public GitHub repository URL. The importer inspects its file tree, identifies likely UI components, and lists candidate palette files. Select a JSON/CSS/QML palette to apply literal colors to Deyra's own panels. Restore the original palette at any time.
+
+The first version imports colors only; it does not execute foreign QML, scripts, installers or compositor configs, nor reproduce a whole third-party interface. It uses GitHub's unauthenticated API, so private repositories and rate-limited requests are not supported. Imported colors override the Deyra panel palette after wallpaper refresh; terminal and notification themes still follow Matugen. The importer is on-demand, without a resident service. The Rust wallpaper gallery keeps a bounded nearby thumbnail cache and uses a single image decoder thread. Release binaries are stripped; no RAM or FPS targets are claimed without measurements.
+
+CLI: `deyra-style-importer inspect https://github.com/owner/repo`, `deyra-style-importer apply URL PATH`, `deyra-style-importer restore`.
+
 ## Updating
 
 Open Control Center → System → Shell Updater to check for and install Deyra Shell updates.
@@ -85,7 +95,7 @@ git pull --ff-only
 bash install.sh
 ```
 
-The updater uses the official Git checkout on the main branch and refuses to overwrite uncommitted changes or diverged history. Configuration backups and installation logs are retained. For compatibility with existing installations, some internal executable names and configuration paths retain their original names.
+The updater uses the official Git checkout on the main branch and refuses to overwrite uncommitted changes or diverged history. Configuration backups and installation logs are retained. Deyra uses its own `deyra-*` commands and `deyra-shell` XDG state/config/data directories. Existing TQQ files are not deleted. Re-run the installer from this checkout after upgrading; sign out and back in to replace old running panels. Shared compositor and application configuration still requires backups.
 
 The separate System Updater uses PackageKit and graphical Polkit authentication on supported distributions. It does not update Flatpak or Pacstall packages and does not automatically reboot the system.
 
@@ -94,7 +104,7 @@ The separate System Updater uses PackageKit and graphical Polkit authentication 
 | Directory | Purpose |
 | --- | --- |
 | `quickshell/` | Desktop UI, panels, launcher, lock screen and switcher |
-| `tqq-core/` | Rust runtime and desktop helpers |
+| `deyra-core/` | Rust runtime and desktop helpers |
 | `native/` | C system-status helper |
 | `wallpaper-gallery/` | Rust/GTK4 wallpaper selector |
 | `windowfx/` | Optional Niri window effects |

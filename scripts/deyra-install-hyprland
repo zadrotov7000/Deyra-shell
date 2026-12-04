@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+config="$1/hypr"
+bin="$2"
+backup="$3/config/hypr"
+mkdir -p "$config" "$backup"
+# Generate an opt-in include rather than replacing or silently rebinding a personal config.
+for file in deyra-shell.conf deyra-shell.lua; do
+    if [[ -e "$config/$file" ]]; then cp -a "$config/$file" "$backup/$file"; fi
+done
+python3 - "$config" "$bin" <<'PY'
+import json
+import shlex
+import sys
+from pathlib import Path
+config, bin_dir = map(Path, sys.argv[1:])
+def cmd(name, extra=""):
+    return shlex.quote(str(bin_dir / name)) + (" " + extra if extra else "")
+start = ["dunst", "blueman-applet", "quickshell --no-duplicate --config deyra-bar",
+         "quickshell --no-duplicate --config deyra-language", cmd("deyra-wallpaper", "--restore")]
+binds = [
+    ("SUPER", "D", cmd("deyra-launcher")), ("SUPER", "B", cmd("deyra-wallpaper")),
+    ("SUPER", "N", cmd("deyra-wifi")), ("SUPER SHIFT", "SPACE", cmd("deyra-dashboard")),
+    ("SUPER", "RETURN", cmd("deyra-terminal")), ("SUPER ALT", "L", cmd("deyra-lock-screen")),
+    ("ALT", "TAB", cmd("deyra-switcher", "next")), ("ALT SHIFT", "TAB", cmd("deyra-switcher", "previous"))
+]
+legacy = ["# Deyra Shell beta integration. Review conflicting user binds before sourcing."]
+legacy += ["exec-once = " + x for x in start]
+legacy += ["bind = " + mods + ", " + key + ", exec, " + command for mods,key,command in binds]
+lua = ["-- Deyra Shell beta integration. Review conflicting user binds before loading.",
+       'hl.on("hyprland.start", function()']
+lua += ["    hl.exec_cmd(" + json.dumps(x) + ")" for x in start]
+lua += ["end)"]
+lua += ["hl.bind(" + json.dumps(" + ".join(mods.split() + [key])) + ", hl.dsp.exec_cmd(" + json.dumps(command) + "))" for mods,key,command in binds]
+for name, lines in [("deyra-shell.conf", legacy), ("deyra-shell.lua", lua)]:
+    path = config / name
+    if path.is_symlink():
+        raise SystemExit("Refusing to overwrite symlink: " + str(path))
+    path.write_text("\n".join(lines) + "\n")
+PY
+if [[ -s "$config/hyprland.lua" ]]; then
+    printf '\nReview existing shortcuts, then add require("deyra-shell") to %s/hyprland.lua and restart Hyprland.\n' "$config" >&2
+else
+    printf '\nReview existing shortcuts, then add source = %s/deyra-shell.conf to %s/hyprland.conf and restart Hyprland.\n' "$config" "$config" >&2
+fi

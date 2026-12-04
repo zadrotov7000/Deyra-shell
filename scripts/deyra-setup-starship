@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
+if ! command -v starship >/dev/null 2>&1; then
+    echo "Starship is not installed. Run scripts/deyra-install-dependencies first." >&2
+    exit 1
+fi
+
+shell_name="$(basename "${SHELL:-/bin/bash}")"
+case "$shell_name" in
+    bash) shell_rc="$HOME/.bashrc" ;;
+    zsh) shell_rc="${ZDOTDIR:-$HOME}/.zshrc" ;;
+    *) echo "DEYRA Starship setup supports Bash and Zsh; leaving shell configuration untouched."; exit 0 ;;
+esac
+if [[ -n "${STARSHIP_CONFIG:-}" && "$STARSHIP_CONFIG" != "$config_home/starship.toml" ]]; then
+    echo "Custom STARSHIP_CONFIG is set; leaving it and the shell startup untouched."
+    exit 0
+fi
+
+python3 - "$ROOT/config/starship.toml" "$config_home/starship.toml" "$shell_rc" "$shell_name" "$state_home/deyra-shell/backups" <<'PY'
+from datetime import datetime
+from pathlib import Path
+import re
+import shutil
+import sys
+import tomllib
+
+source, target, rc = map(Path, sys.argv[1:4])
+shell = sys.argv[4]
+backups = Path(sys.argv[5])
+for path in (target, rc):
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise SystemExit(f"Refusing to overwrite managed/non-regular file: {path}")
+
+theme = source.read_text(encoding="utf-8")
+tomllib.loads(theme)
+before = rc.read_text(encoding="utf-8") if rc.exists() else ""
+begin, end = "# BEGIN DEYRA STARSHIP", "# END DEYRA STARSHIP"
+managed = re.compile(r"(?ms)^# BEGIN DEYRA STARSHIP\n.*?^# END DEYRA STARSHIP[ \t]*(?:\n|$)")
+if before.count(begin) != before.count(end) or before.count(begin) != len(managed.findall(before)):
+    raise SystemExit("Incomplete Starship startup block; no changes made.")
+clean = managed.sub("", before)
+# Respect a manually configured Starship initialization; do not initialize twice.
+active = "\n".join(line for line in clean.splitlines() if not line.lstrip().startswith("#"))
+if re.search(r"\bstarship\s+init\s+" + re.escape(shell) + r"\b", active):
+    updated = clean
+else:
+    block = (
+        f"{begin}\n"
+        "if [[ $- == *i* ]] && command -v starship >/dev/null 2>&1; then\n"
+        f'    eval "$(starship init {shell})"\n'
+        "fi\n"
+        f"{end}\n"
+    )
+    updated = clean.rstrip("\n") + "\n\n" + block if clean.strip() else block
+
+backup_dir = backups / ("starship-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+def update(path, value):
+    if path.exists() and path.read_text(encoding="utf-8") == value:
+        return
+    if path.exists():
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, backup_dir / path.name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(value, encoding="utf-8")
+    print(f"Updated: {path}")
+
+update(target, theme)
+update(rc, updated)
+if backup_dir.exists():
+    print(f"Backups: {backup_dir}")
+print("DEYRA Starship prompt configured. Open a new shell to apply.")
+PY

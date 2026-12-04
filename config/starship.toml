@@ -1,4 +1,4 @@
-# TQQ Niri Rice — minimal two-line Starship prompt.
+# Deyra Shell — minimal two-line Starship prompt.
 # ANSI colors inherit the terminal's Matugen palette.
 add_newline = true
 

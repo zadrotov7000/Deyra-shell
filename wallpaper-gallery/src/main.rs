@@ -20,8 +20,8 @@ use gtk::{
 use image::imageops::FilterType;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
-const APP_ID: &str = "io.github.tqqniri.WallpaperGallery";
-const WINDOW_TITLE: &str = "TQQ Wallpaper Gallery";
+const APP_ID: &str = "io.github.deyraniri.WallpaperGallery";
+const WINDOW_TITLE: &str = "DEYRA Wallpaper Gallery";
 const ANIMATION_TIME: Duration = Duration::from_millis(280);
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp"];
 
@@ -141,7 +141,7 @@ fn spawn_image_loader(
     let (result_tx, result_rx) = mpsc::channel();
 
     thread::Builder::new()
-        .name("tqq-wallpaper-loader".to_string())
+        .name("deyra-wallpaper-loader".to_string())
         .spawn(move || {
             while let Ok(index) = request_rx.recv() {
                 let Some(path) = paths.get(index) else {
@@ -163,7 +163,7 @@ fn attach_image_loader(
     area: DrawingArea,
     receiver: Receiver<(usize, Result<DecodedWallpaper, String>)>,
 ) {
-    glib::timeout_add_local(Duration::from_millis(8), move || {
+    glib::timeout_add_local(Duration::from_millis(24), move || {
         let mut changed = false;
 
         loop {
@@ -415,25 +415,28 @@ fn draw_gallery(model: &mut Model, cr: &Context, width: i32, height: i32) {
     let nearest = model.position.round() as isize;
     let selected_index = nearest.rem_euclid(count) as usize;
 
-    // Request the selected wallpaper first, then preload nearby cards. Each
-    // image is requested only once and decoded on the worker thread.
-    for radius in 0..=3 {
-        let candidates = if radius == 0 {
-            [selected_index, selected_index]
-        } else {
-            [
-                (selected_index + radius as usize) % model.wallpapers.len(),
-                (selected_index + model.wallpapers.len() - radius as usize)
-                    % model.wallpapers.len(),
-            ]
-        };
-        for index in candidates {
-            let wallpaper = &mut model.wallpapers[index];
-            if wallpaper.surface.is_none() && !wallpaper.loading && !wallpaper.failed {
-                wallpaper.loading = model.load_tx.send(index).is_ok();
-                if !wallpaper.loading {
-                    wallpaper.failed = true;
-                }
+    // Keep only nearby thumbnails, even for very large wallpaper collections.
+    // The animation uses the presentation clock, independent of image polling.
+    let len = model.wallpapers.len();
+    let mut pending = 0;
+    for (index, wallpaper) in model.wallpapers.iter_mut().enumerate() {
+        let distance = index.abs_diff(selected_index);
+        if distance.min(len - distance) > 4 {
+            wallpaper.surface = None;
+        }
+        if wallpaper.loading {
+            pending += 1;
+        }
+    }
+    for offset in [0_isize, -1, 1, -2, 2, -3, 3] {
+        let index = (nearest + offset).rem_euclid(count) as usize;
+        let wallpaper = &mut model.wallpapers[index];
+        if pending < 7 && wallpaper.surface.is_none() && !wallpaper.loading && !wallpaper.failed {
+            wallpaper.loading = model.load_tx.send(index).is_ok();
+            if wallpaper.loading {
+                pending += 1;
+            } else {
+                wallpaper.failed = true;
             }
         }
     }
@@ -653,14 +656,14 @@ fn build_window(
     // The overlay layer sits above normal desktop surfaces while transparent pixels
     // continue to show the wallpaper and panels underneath.
     window.init_layer_shell();
-    window.set_namespace("tqq-wallpaper-gallery");
+    window.set_namespace("deyra-wallpaper-gallery");
     window.set_layer(Layer::Overlay);
     // Bottom-only anchor centers the compact overlay horizontally.
     window.set_anchor(Edge::Bottom, true);
     window.set_exclusive_zone(-1);
     window.set_keyboard_mode(KeyboardMode::Exclusive);
 
-    window.set_css_classes(&["tqq-transparent-wallpaper-gallery"]);
+    window.set_css_classes(&["deyra-transparent-wallpaper-gallery"]);
     window.set_child(Some(&area));
 
     let key = gtk::EventControllerKey::new();
@@ -763,8 +766,8 @@ fn build_window(
 
     let css = gtk::CssProvider::new();
     css.load_from_data(
-        "window.tqq-transparent-wallpaper-gallery, \
-         window.tqq-transparent-wallpaper-gallery > * { \
+        "window.deyra-transparent-wallpaper-gallery, \
+         window.deyra-transparent-wallpaper-gallery > * { \
              background: transparent; \
              background-color: transparent; \
              background-image: none; \
@@ -796,7 +799,7 @@ fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() != 3 {
         eprintln!(
-            "Usage: tqq-wallpaper-gallery WALLPAPER_DIR CURRENT_WALLPAPER_FILE"
+            "Usage: deyra-wallpaper-gallery WALLPAPER_DIR CURRENT_WALLPAPER_FILE"
         );
         std::process::exit(2);
     }
