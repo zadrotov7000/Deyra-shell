@@ -5,6 +5,7 @@ import ctypes.util
 import fcntl
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
 import subprocess
@@ -47,8 +48,8 @@ def output(value):
 
 def unsupported():
     try:
-        release = os.freedesktop_os_release()
-    except OSError:
+        release = platform.freedesktop_os_release()
+    except (OSError, AttributeError):
         release = {}
     distro = set((release.get("ID", "") + " " + release.get("ID_LIKE", "")).split())
     if Path("/run/ostree-booted").exists() or Path("/run/booted-system").exists():
