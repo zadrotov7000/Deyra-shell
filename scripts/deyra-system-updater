@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 import platform
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -90,6 +91,34 @@ def agent():
                                  stderr=subprocess.DEVNULL, start_new_session=True)
                 time.sleep(0.7)
             return
+
+def verified_debian_update(package_id):
+    """Read-only version check for ambiguous GetUpdates results on Debian."""
+    parts = package_id.split(";")
+    if len(parts) != 4:
+        return False
+    name, version, arch, _ = parts
+    if not re.fullmatch(r"[a-z0-9][a-z0-9+.-]+", name) or not re.fullmatch(r"[a-z0-9-]+", arch):
+        return False
+    if not version or version.startswith("-") or not shutil.which("dpkg-query") or not shutil.which("dpkg"):
+        return False
+    try:
+        distro = platform.freedesktop_os_release()
+        if not ({"debian", "ubuntu"} & set((distro.get("ID", "") + " " + distro.get("ID_LIKE", "")).split())):
+            return False
+        installed = subprocess.run(
+            ["dpkg-query", "-W", "-f=${db:Status-Status}\\t${Version}\\t${Architecture}\\n", "--", name + ":" + arch],
+            capture_output=True, text=True, timeout=10)
+        if installed.returncode:
+            return False
+        fields = installed.stdout.strip().split("\t")
+        if len(fields) != 3 or fields[0] != "installed" or fields[2] != arch:
+            return False
+        return subprocess.run(["dpkg", "--compare-versions", version, "gt", fields[1]],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError, AttributeError):
+        return False
 
 class Client:
     def __init__(self):
@@ -179,8 +208,24 @@ class Client:
 
     def updates(self, packages):
         rows = self.transaction("GetUpdates", [self.dbus.UInt64(NONE)], "Reading available updates…", packages)
-        return sorted(k for k, kind in rows.items()
-                      if kind not in {"blocked", "remove", "removing", "obsolete", "obsoleting", "downgrade", "downgrading", "install", "installing", "unknown", "installed", "untrusted"})
+        excluded = {"blocked", "remove", "removing", "obsolete", "obsoleting",
+                    "downgrade", "downgrading", "install", "installing", "installed", "untrusted"}
+        candidates = []
+        unresolved = []
+        for key, kind in rows.items():
+            if kind in excluded:
+                continue
+            if kind == "unknown":
+                # Some APT backends report update urgency separately from info.
+                # Verify that this is a newer version of an installed package.
+                if not verified_debian_update(key):
+                    unresolved.append(key)
+                    continue
+            candidates.append(key)
+        if unresolved:
+            raise RuntimeError("Could not verify " + str(len(unresolved)) +
+                               " update(s) with unknown status. Review with your native package manager.")
+        return sorted(candidates)
 
     def run(self, action, previous):
         dbus = self.dbus
@@ -198,6 +243,8 @@ class Client:
         args = dbus.Array(packages, signature="s")
         plan = self.transaction("UpdatePackages", [dbus.UInt64(TRUSTED | SIMULATE), args],
                                 "Checking proposed transaction…", packages)
+        if not plan or any(kind == "unknown" for kind in plan.values()):
+            raise RuntimeError("PackageKit could not classify the simulated transaction. Review with your native package manager.")
         if any(kind in {"remove", "removing", "obsolete", "obsoleting", "downgrade", "downgrading", "untrusted"} for kind in plan.values()):
             raise RuntimeError("Transaction proposes removals, replacements, downgrades or untrusted packages. Review with your native package manager.")
         self.transaction("UpdatePackages", [dbus.UInt64(TRUSTED), args], "Installing updates…", packages)
