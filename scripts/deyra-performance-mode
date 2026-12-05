@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Session-only, reversible background optimization. No sudo or persistent masks.
+# Scan only explicitly allowed user-session background services.
+# Age and sampled CPU usage are conservative heuristics, not proof of disuse.
 set -euo pipefail
 umask 077
 runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
@@ -7,45 +8,62 @@ runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 state="$runtime/deyra-performance-mode"
 units=(tracker-miner-fs-3.service tracker-miner-rss-3.service tracker-extract-3.service localsearch-3.service baloo-file.service baloo_file.service)
 exec 9>"$runtime/deyra-performance-mode.lock"
-flock -w 2 9 || { echo "Performance mode is busy" >&2; exit 1; }
-bt_show() { timeout 5s bluetoothctl show 2>/dev/null; }
-bt_powered() { grep -qE '^[[:space:]]*Powered: yes[[:space:]]*$' <<< "$1"; }
-bt_address() { awk '/^Controller / {print $2; exit}' <<< "$1"; }
+flock -w 2 9 || { echo "Mode switch is busy" >&2; exit 1; }
+# At least ten minutes active and <= 1% of one CPU during a two-second sample.
+min_age_us=600000000
+max_cpu_us=20000
+declare -A first=() group=() started=()
+snapshot() {
+    local unit=$1 line key value active="" since="" cg=""
+    while IFS='=' read -r key value; do
+        case "$key" in
+            ActiveState) active=$value ;;
+            ActiveEnterTimestampMonotonic) since=$value ;;
+            ControlGroup) cg=$value ;;
+        esac
+    done < <(systemctl --user show "$unit" -p ActiveState -p ActiveEnterTimestampMonotonic -p ControlGroup 2>/dev/null)
+    [[ "$active" == active && "$since" =~ ^[0-9]+$ && "$since" != 0 && "$cg" == /user.slice/* && "$cg" != *..* ]] || return 1
+    local usage
+    usage=$(awk '$1=="usage_usec" {print $2; exit}' "/sys/fs/cgroup$cg/cpu.stat" 2>/dev/null) || return 1
+    [[ "$usage" =~ ^[0-9]+$ ]] || return 1
+    printf '%s %s %s\n' "$since" "$cg" "$usage"
+}
 case "${1:-status}" in
   status)
     if [[ -d "$state" ]]; then echo on; else echo off; fi
     ;;
   enable)
     [[ ! -d "$state" ]] || exit 0
+    now=$(awk '{printf "%.0f", $1*1000000}' /proc/uptime)
+    for unit in "${units[@]}"; do
+        sample=$(snapshot "$unit") || continue
+        read -r since cg usage <<< "$sample"
+        ((now >= since && now - since >= min_age_us)) || continue
+        first[$unit]=$usage
+        group[$unit]=$cg
+        started[$unit]=$since
+    done
+    if ((${#first[@]})); then sleep 2; fi
     mkdir "$state"
+    paused=0
     failed=0
     for unit in "${units[@]}"; do
-      if systemctl --user is-active --quiet "$unit"; then
+        [[ -v 'first[$unit]' ]] || continue
+        sample=$(snapshot "$unit") || continue
+        read -r since cg usage <<< "$sample"
+        [[ "$since" == "${started[$unit]}" && "$cg" == "${group[$unit]}" ]] || continue
+        ((usage >= first[$unit] && usage - first[$unit] <= max_cpu_us)) || continue
+        # Record before stopping, so an interrupted run can still be restored.
         touch "$state/$unit"
-        if ! systemctl --user stop "$unit"; then
-          failed=1
-          if systemctl --user is-active --quiet "$unit"; then rm -- "$state/$unit"; fi
+        if systemctl --user stop "$unit"; then
+            paused=$((paused+1))
+        else
+            failed=1
+            if systemctl --user is-active --quiet "$unit"; then rm -- "$state/$unit"; fi
         fi
-      fi
     done
-    if command -v bluetoothctl >/dev/null 2>&1; then
-      info=$(bt_show || true)
-      addr=$(bt_address "$info")
-      if [[ -n "$addr" ]] && bt_powered "$info"; then
-        printf '%s\n' "$addr" > "$state/bluetooth"
-        if ! timeout 8s bluetoothctl power off >/dev/null 2>&1; then failed=1; fi
-        info=$(bt_show || true)
-        if [[ $(bt_address "$info") == "$addr" ]] && bt_powered "$info"; then
-          rm -- "$state/bluetooth"
-          failed=1
-        fi
-      fi
-    fi
-    if rmdir "$state" 2>/dev/null; then
-      echo "No active optional services or Bluetooth to pause." >&2
-      exit 1
-    fi
-    if ((failed)); then echo "Partially applied; disable to restore." >&2; exit 1; fi
+    printf 'Paused %s optional service(s).\n' "$paused"
+    if ((failed)); then echo "Some services could not be paused." >&2; exit 1; fi
     ;;
   disable)
     [[ -d "$state" ]] || exit 0
@@ -54,18 +72,17 @@ case "${1:-status}" in
       [[ -f "$state/$unit" ]] || continue
       if systemctl --user start "$unit"; then rm -- "$state/$unit"; else failed=1; fi
     done
+    # Restore Bluetooth only if the previous implementation recorded it.
     if [[ -f "$state/bluetooth" ]]; then
       addr=$(cat "$state/bluetooth")
-      info=$(bt_show || true)
-      if [[ $(bt_address "$info") == "$addr" ]] && timeout 8s bluetoothctl power on >/dev/null 2>&1; then
-        info=$(bt_show || true)
-        if [[ $(bt_address "$info") == "$addr" ]] && bt_powered "$info"; then
-          rm -- "$state/bluetooth"
-        else failed=1; fi
+      info=$(timeout 5s bluetoothctl show 2>/dev/null || true)
+      if [[ $(awk '/^Controller / {print $2; exit}' <<< "$info") == "$addr" ]] && timeout 8s bluetoothctl power on >/dev/null 2>&1; then
+        rm -- "$state/bluetooth"
       else failed=1; fi
     fi
     rmdir "$state" 2>/dev/null || failed=1
     if ((failed)); then echo "Some services could not be restored; retry." >&2; exit 1; fi
+    echo "Standard mode restored."
     ;;
   *) echo "Usage: $0 {status|enable|disable}" >&2; exit 2 ;;
 esac

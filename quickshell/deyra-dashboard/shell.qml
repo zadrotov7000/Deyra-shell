@@ -533,14 +533,19 @@ PanelWindow {
 
     Process {
         id: performanceAction
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (text.trim().length && !root.performanceMessage.length)
+                    root.performanceMessage = text.trim();
+            }
+        }
         stderr: StdioCollector {
             onStreamFinished: {
                 if (text.trim().length) root.performanceMessage = text.trim();
             }
         }
         onExited: function(code, status) {
-            if (code === 0) root.performanceMessage = "";
-            else if (!root.performanceMessage.length) root.performanceMessage = "Could not apply mode.";
+            if (code !== 0 && !root.performanceMessage.length) root.performanceMessage = "Could not apply mode.";
             performanceRead.running = true;
             root.refresh();
             root.reloadSystem(false);
@@ -548,7 +553,7 @@ PanelWindow {
     }
 
     function setPerformanceMode(enable) {
-        if (performanceAction.running || performanceRead.running || !performanceKnown) return;
+        if (performanceAction.running || performanceRead.running || !performanceKnown || enable === performanceEnabled) return;
         performanceMessage = "";
         performanceAction.command = [performanceHelper, enable ? "enable" : "disable"];
         performanceAction.running = true;
@@ -1249,18 +1254,6 @@ PanelWindow {
         }
     }
 
-    DeyraDialog {
-        id: performanceDialog
-        title: "Enable Performance Mode?"
-        standardButtons: Dialog.Cancel | Dialog.Ok
-        onAccepted: root.setPerformanceMode(true)
-        contentItem: Text {
-            font.family: "Manrope"
-            text: "Pause active optional file indexers and turn off Bluetooth, if powered. Bluetooth devices may disconnect. Switch the mode off to restore the previous state. No system updates or security services are disabled."
-            color: root.fg
-            wrapMode: Text.WordWrap
-        }
-    }
 
     Rectangle {
         anchors.fill: parent
@@ -2245,25 +2238,72 @@ PanelWindow {
                 visible: root.activeTab === 0
                 Layout.fillWidth: true
                 Text { font.family: "Space Grotesk"; text: "CONTROL CENTER"; color: root.muted; font.pixelSize: 9; font.letterSpacing: 1 }
-                DeyraButton {
-                    text: performanceAction.running || performanceRead.running ? "Working…" : !root.performanceKnown ? "Performance: —" : root.performanceEnabled ? "Performance: ON" : "Performance: OFF"
-                    enabled: root.performanceKnown && !performanceAction.running && !performanceRead.running
-                    Layout.preferredWidth: 148
-                    onClicked: {
-                        if (root.performanceEnabled) root.setPerformanceMode(false);
-                        else performanceDialog.open();
+                ColumnLayout {
+                    Layout.preferredWidth: 178
+                    spacing: 3
+                    Text {
+                        font.family: "Space Grotesk"
+                        text: "SWITCH MODE"
+                        color: root.muted
+                        font.pixelSize: 9
+                        font.letterSpacing: 1
                     }
-                }
-                Text {
-                    font.family: "Manrope"
-                    text: root.performanceMessage
-                    color: root.muted
-                    font.pixelSize: 9
-                    elide: Text.ElideRight
-                    Layout.maximumWidth: 110
-                    ToolTip.visible: performanceMessageHover.hovered && text.length > 0
-                    ToolTip.text: text
-                    HoverHandler { id: performanceMessageHover }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 28
+                        radius: 9
+                        color: root.surfaceHigh
+                        border.width: 1
+                        border.color: Qt.alpha(root.accent, 0.35)
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: 2
+                            spacing: 2
+                            Repeater {
+                                model: ["Standard", "Gaming"]
+                                delegate: Rectangle {
+                                    required property string modelData
+                                    required property int index
+                                    readonly property bool selected: root.performanceKnown && root.performanceEnabled === (index === 1)
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 1
+                                    Layout.fillHeight: true
+                                    radius: 7
+                                    color: selected ? root.accent : modeMouse.containsMouse ? root.surface : "transparent"
+                                    opacity: performanceAction.running || performanceRead.running ? 0.55 : 1
+                                    Behavior on color { ColorAnimation { duration: 120 } }
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData
+                                        font.family: "Manrope"
+                                        font.pixelSize: 11
+                                        font.bold: selected
+                                        color: selected ? root.bg : root.fg
+                                    }
+                                    MouseArea {
+                                        id: modeMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        enabled: root.performanceKnown && !performanceAction.running && !performanceRead.running
+                                        onClicked: root.setPerformanceMode(index === 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        visible: performanceAction.running || root.performanceMessage.length > 0
+                        Layout.fillWidth: true
+                        text: performanceAction.running ? "Scanning background services…" : root.performanceMessage
+                        color: root.muted
+                        font.family: "Manrope"
+                        font.pixelSize: 9
+                        elide: Text.ElideRight
+                        ToolTip.visible: modeMessageHover.hovered
+                        ToolTip.text: text
+                        HoverHandler { id: modeMessageHover }
+                    }
                 }
                 Item { Layout.fillWidth: true }
 
