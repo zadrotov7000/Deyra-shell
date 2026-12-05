@@ -3,6 +3,8 @@
 import fcntl
 import json
 import os
+import re
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -83,6 +85,101 @@ def inspect():
         raise RuntimeError("Local main is ahead of or diverged from GitHub. Resolve manually.")
     return repo, local, remote
 
+# Only file-level changes that do not require installation-time configuration.
+# Everything else (build inputs, installer, deletions, renames) uses the full installer.
+FAST_SCRIPTS = {"deyra-shell-updater", "deyra-performance-mode", "deyra-system-updater", "deyra-dashboard", "deyra-launcher", "deyra-wifi", "deyra-switcher", "deyra-lock-screen", "deyra-avatar", "deyra-wallpapers", "deyra-system", "deyra-layout", "deyra-bar-settings", "deyra-bar-stats", "deyra-region"}
+
+def fast_plan(repo, installed, remote):
+    if not re.fullmatch(r"[0-9a-f]{40,64}", installed) or not ancestor(repo, installed, remote):
+        return None
+    raw = git(repo, "diff", "--name-status", "--no-renames", "-z", installed, remote, "--")
+    fields = raw.rstrip("\0").split("\0") if raw else []
+    if len(fields) % 2:
+        return None
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "quickshell"
+    plan = []
+    for status, name in zip(fields[::2], fields[1::2]):
+        if status not in ("M", "A"):
+            return None
+        parts = name.split("/")
+        if any(not re.fullmatch(r"[A-Za-z0-9_.-]+", part) or part in (".", "..") for part in parts):
+            return None
+        if len(parts) >= 3 and parts[0] == "quickshell" and parts[1].startswith("deyra-") and name.endswith(".qml"):
+            dest = config.joinpath(*parts[1:])
+            mode = 0o644
+        elif len(parts) == 2 and parts[0] == "scripts" and parts[1] in FAST_SCRIPTS:
+            dest = HOME / ".local/bin" / parts[1]
+            mode = 0o755
+        else:
+            return None
+        # A missing component directory indicates an incomplete installation.
+        if not dest.parent.is_dir() or dest.is_symlink() or (dest.exists() and not dest.is_file()):
+            return None
+        if status == "M" and not dest.is_file():
+            return None
+        plan.append((name, dest, mode))
+    return plan
+
+def atomic_copy(src, dest, mode):
+    with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as out:
+        temporary = Path(out.name)
+        try:
+            with src.open("rb") as inp:
+                shutil.copyfileobj(inp, out)
+            out.flush()
+            os.fchmod(out.fileno(), mode)
+            out.close()
+            os.replace(temporary, dest)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+def fast_install(repo, plan, remote, log):
+    # Validate all inputs and back up the existing files before replacing any.
+    for name, dest, mode in plan:
+        src = repo / name
+        if src.is_symlink() or not src.is_file():
+            raise RuntimeError("Unexpected update file: " + name)
+        if mode == 0o755:
+            first = src.read_bytes().split(b"\n", 1)[0]
+            if b"python" in first:
+                compile(src.read_bytes(), str(src), "exec")
+            elif b"bash" in first or first.endswith(b"/sh"):
+                subprocess.run(["bash", "-n", str(src)], check=True,
+                               stdout=log, stderr=subprocess.STDOUT)
+    (STATE / "backups").mkdir(parents=True, exist_ok=True)
+    backup = Path(tempfile.mkdtemp(prefix="fast-", dir=STATE / "backups"))
+    originals = {}
+    for name, dest, mode in plan:
+        if dest.exists():
+            saved_file = backup / name
+            saved_file.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(dest, saved_file)
+            originals[dest] = saved_file
+        else:
+            originals[dest] = None
+    applied = []
+    try:
+        for name, dest, mode in plan:
+            atomic_copy(repo / name, dest, mode)
+            applied.append(dest)
+            print("Updated " + name, file=log, flush=True)
+        revision = backup / "revision"
+        revision.write_text(remote + "\n")
+        atomic_copy(revision, INSTALLED, 0o644)
+    except Exception:
+        for dest in reversed(applied):
+            old = originals[dest]
+            if old is None:
+                dest.unlink(missing_ok=True)
+            else:
+                atomic_copy(old, dest, old.stat().st_mode & 0o777)
+        raise
+    print("Fast update complete; backup: " + str(backup), file=log, flush=True)
+
+def terminal_progress(message):
+    if sys.stderr.isatty():
+        print(message, file=sys.stderr, flush=True)
+
 def notify(message):
     try:
         subprocess.run(["notify-send", "Deyra Shell Updater", message], timeout=5,
@@ -113,6 +210,7 @@ def main():
         publish("checking" if action == "check" else "updating",
                 "Checking GitHub..." if action == "check" else "Updating rice... See update.log for progress.")
         try:
+            terminal_progress("Checking GitHub…")
             repo, local, remote = inspect()
             installed = read(INSTALLED)
             if installed == remote and local == remote:
@@ -120,17 +218,29 @@ def main():
             elif action == "check":
                 data = publish("available", "Update available · " + remote[:7])
             else:
+                plan = fast_plan(repo, installed, remote)
                 if local != remote:
                     git(repo, "merge", "--ff-only", remote, timeout=90)
                 with LOG.open("w") as log:
-                    proc = subprocess.run(["bash", str(repo / "install.sh"), "--skip-deps"],
-                                          cwd=repo, stdin=subprocess.DEVNULL,
-                                          stdout=log, stderr=subprocess.STDOUT, env=ENV)
-                if proc.returncode or read(INSTALLED) != remote:
+                    if plan is not None:
+                        publish("updating", "Fast update · " + str(len(plan)) + " changed files")
+                        terminal_progress("Fast update: " + str(len(plan)) + " changed files; no Rust rebuild.")
+                        fast_install(repo, plan, remote, log)
+                        label = "Fast update"
+                    else:
+                        publish("updating", "Full update required · See update.log")
+                        terminal_progress("Full update required. Progress: " + str(LOG))
+                        proc = subprocess.run(["bash", str(repo / "install.sh"), "--skip-deps"],
+                                              cwd=repo, stdin=subprocess.DEVNULL,
+                                              stdout=log, stderr=subprocess.STDOUT, env=ENV)
+                        if proc.returncode:
+                            raise RuntimeError("Installation incomplete. See update.log; check again to retry.")
+                        label = "Updated"
+                if read(INSTALLED) != remote:
                     raise RuntimeError("Installation incomplete. See update.log; check again to retry.")
-                data = publish("updated", "Updated · " + remote[:7] + " · Reopen Control Center.")
+                data = publish("updated", label + " · " + remote[:7] + " · Reopen Control Center.")
                 notify(data["message"])
-        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        except (OSError, RuntimeError, SyntaxError, subprocess.SubprocessError) as exc:
             data = publish("error", str(exc))
             if action == "update":
                 notify("Update failed. Open System to see the status.")
