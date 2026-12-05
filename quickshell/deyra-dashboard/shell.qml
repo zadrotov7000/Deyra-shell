@@ -59,6 +59,7 @@ PanelWindow {
     readonly property bool systemBusy: systemAction.running || wifiConnect.running
 
     readonly property string riceUpdater: Quickshell.env("HOME") + "/.local/bin/deyra-shell-updater"
+    property double riceUpdateStarted: 0
     property string riceUpdateState: "idle"
     property string riceUpdateMessage: "Check GitHub for updates."
     readonly property bool riceUpdateBusy: riceUpdateState === "checking" || riceUpdateState === "updating"
@@ -98,6 +99,7 @@ PanelWindow {
         if (riceUpdateBusy || riceUpdateProcess.running || riceUpdateState !== "available" || packageUpdateState === "busy") return;
         riceUpdateState = "updating";
         riceUpdateMessage = "Updating rice…";
+        riceUpdateStarted = Date.now();
         Quickshell.execDetached([riceUpdater, "update"]);
     }
 
@@ -764,8 +766,8 @@ PanelWindow {
     }
 
     Timer {
-        interval: 1800
-        running: root.activeTab === 1 && root.riceUpdateBusy && !riceUpdateProcess.running
+        interval: root.riceUpdateBusy ? 1800 : 5000
+        running: root.activeTab === 1 && !riceUpdateProcess.running
         repeat: true
         onTriggered: root.readRiceUpdate("status")
     }
@@ -810,6 +812,8 @@ PanelWindow {
             onStreamFinished: {
                 try {
                     const result = JSON.parse(text);
+                    // A detached update may not have published its first state yet.
+                    if (root.riceUpdateState === "updating" && Date.now() - root.riceUpdateStarted < 2500 && result.state === "available") return;
                     root.riceUpdateState = result.state;
                     root.riceUpdateMessage = result.message;
                 } catch (error) {
