@@ -52,6 +52,7 @@ for script in \
     "$ROOT/scripts/deyra-bar-stats" \
     "$ROOT/scripts/deyra-wallpaper" \
     "$ROOT/scripts/deyra-refresh" \
+    "$ROOT/scripts/deyra-performance-mode" \
     "$ROOT/scripts/deyra-dashboard" \
     "$ROOT/scripts/deyra-launcher" \
     "$ROOT/scripts/deyra-wifi" \
@@ -295,7 +296,7 @@ bash "$ROOT/scripts/deyra-build-system-status" "$LOCAL_BIN/deyra-system-status"
 
 # Install only the launchers and helpers used by the current Quickshell setup.
 for script_name in \
-    deyra-wallpaper deyra-refresh deyra-dashboard deyra-launcher deyra-wifi deyra-switcher \
+    deyra-wallpaper deyra-refresh deyra-performance-mode deyra-dashboard deyra-launcher deyra-wifi deyra-switcher \
     deyra-region deyra-lock-screen deyra-avatar deyra-wallpapers deyra-system deyra-shell-updater deyra-system-updater deyra-layout deyra-bar-settings deyra-bar-stats deyra-configure-fastfetch-autostart \
     deyra-check-dependencies deyra-install-dependencies deyra-install-icon-fonts deyra-restore-niri-default deyra-style-importer; do
     source_file="$ROOT/scripts/$script_name"

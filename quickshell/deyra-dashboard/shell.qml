@@ -38,7 +38,10 @@ PanelWindow {
     property int profileAvatarRevision: 0
     property real panelOffset: -1000
     property bool closing: false
-    property string refreshStatus: ""
+    readonly property string performanceHelper: Quickshell.env("HOME") + "/.local/bin/deyra-performance-mode"
+    property bool performanceKnown: false
+    property bool performanceEnabled: false
+    property string performanceMessage: ""
     property string pendingRegion: ""
     property var barModules: []
     property var barSelection: ({})
@@ -257,6 +260,7 @@ PanelWindow {
         paletteProcess.running = true;
         avatarRead.running = true;
         regionProcess.running = true;
+        performanceRead.running = true;
         refresh();
         panelOffset = -panel.height;
         panel.opacity = 0;
@@ -510,15 +514,44 @@ PanelWindow {
     }
 
     Process {
-        id: riceRefresh
-        command: ["deyra-refresh"]
-        onExited: function(exitCode, exitStatus) {
-            root.refreshStatus = exitCode === 0 ? "Theme refreshed" : "Refresh failed";
-            if (exitCode === 0) {
-                paletteProcess.running = false;
-                paletteProcess.running = true;
+        id: performanceRead
+        command: [root.performanceHelper, "status"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const state = text.trim();
+                root.performanceKnown = state === "on" || state === "off";
+                root.performanceEnabled = state === "on";
             }
         }
+        onExited: function(code, status) {
+            if (code !== 0) {
+                root.performanceKnown = false;
+                root.performanceMessage = "Unavailable";
+            }
+        }
+    }
+
+    Process {
+        id: performanceAction
+        stderr: StdioCollector {
+            onStreamFinished: {
+                if (text.trim().length) root.performanceMessage = text.trim();
+            }
+        }
+        onExited: function(code, status) {
+            if (code === 0) root.performanceMessage = "";
+            else if (!root.performanceMessage.length) root.performanceMessage = "Could not apply mode.";
+            performanceRead.running = true;
+            root.refresh();
+            root.reloadSystem(false);
+        }
+    }
+
+    function setPerformanceMode(enable) {
+        if (performanceAction.running || performanceRead.running || !performanceKnown) return;
+        performanceMessage = "";
+        performanceAction.command = [performanceHelper, enable ? "enable" : "disable"];
+        performanceAction.running = true;
     }
 
     Process {
@@ -1217,17 +1250,13 @@ PanelWindow {
     }
 
     DeyraDialog {
-        id: refreshDialog
-        title: "Refresh rice?"
+        id: performanceDialog
+        title: "Enable Performance Mode?"
         standardButtons: Dialog.Cancel | Dialog.Ok
-        onAccepted: {
-            if (riceRefresh.running) return;
-            root.refreshStatus = "Refreshing theme…";
-            riceRefresh.running = true;
-        }
+        onAccepted: root.setPerformanceMode(true)
         contentItem: Text {
             font.family: "Manrope"
-            text: "Apply colors from the current wallpaper and reload desktop components. Personal settings and wallpapers are kept."
+            text: "Pause active optional file indexers and turn off Bluetooth, if powered. Bluetooth devices may disconnect. Switch the mode off to restore the previous state. No system updates or security services are disabled."
             color: root.fg
             wrapMode: Text.WordWrap
         }
@@ -2217,12 +2246,25 @@ PanelWindow {
                 Layout.fillWidth: true
                 Text { font.family: "Space Grotesk"; text: "CONTROL CENTER"; color: root.muted; font.pixelSize: 9; font.letterSpacing: 1 }
                 DeyraButton {
-                    text: riceRefresh.running ? "Refreshing…" : "↻  Refresh rice"
-                    enabled: !riceRefresh.running
-                    Layout.preferredWidth: 112
-                    onClicked: refreshDialog.open()
+                    text: performanceAction.running || performanceRead.running ? "Working…" : !root.performanceKnown ? "Performance: —" : root.performanceEnabled ? "Performance: ON" : "Performance: OFF"
+                    enabled: root.performanceKnown && !performanceAction.running && !performanceRead.running
+                    Layout.preferredWidth: 148
+                    onClicked: {
+                        if (root.performanceEnabled) root.setPerformanceMode(false);
+                        else performanceDialog.open();
+                    }
                 }
-                Text { font.family: "Manrope"; text: root.refreshStatus; color: root.muted; font.pixelSize: 9; elide: Text.ElideRight; Layout.maximumWidth: 110 }
+                Text {
+                    font.family: "Manrope"
+                    text: root.performanceMessage
+                    color: root.muted
+                    font.pixelSize: 9
+                    elide: Text.ElideRight
+                    Layout.maximumWidth: 110
+                    ToolTip.visible: performanceMessageHover.hovered && text.length > 0
+                    ToolTip.text: text
+                    HoverHandler { id: performanceMessageHover }
+                }
                 Item { Layout.fillWidth: true }
 
                 // Right-side avatar picker card. No extra dialog or QML module.
