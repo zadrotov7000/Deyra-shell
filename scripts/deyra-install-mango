@@ -52,6 +52,7 @@ binds = [
     ("SUPER+SHIFT","space",cmd("deyra-dashboard")),
     ("SUPER","Return",cmd("deyra-terminal")),
     ("SUPER+ALT","l",cmd("deyra-lock-screen")),
+    ("SUPER+ALT+SHIFT","l",cmd("deyra-lock-screen")),
     ("ALT","Tab",cmd("deyra-switcher","next")),
     ("ALT+SHIFT","Tab",cmd("deyra-switcher","previous")),
     ("NONE","XF86AudioRaiseVolume","wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"),
@@ -61,11 +62,27 @@ binds = [
     ("NONE","XF86MonBrightnessUp","brightnessctl set 5%+"),
     ("NONE","XF86MonBrightnessDown","brightnessctl set 5%-"),
 ]
+native = [
+    ("SUPER", "q", "killclient"),
+    ("SUPER", "f", "togglemaximizescreen"),
+    ("SUPER+SHIFT", "f", "togglefullscreen"),
+    ("SUPER", "v", "togglefloating"),
+    ("SUPER", "Tab", "toggleoverview"),
+    ("SUPER", "Page_Up", "viewtoleft,0"),
+    ("SUPER", "Page_Down", "viewtoright,0"),
+    ("ALT", "Shift_L", "switch_keyboard_layout"),
+]
+for direction in ("Left", "Right", "Up", "Down"):
+    native.append(("SUPER", direction, "focusdir," + direction.lower()))
+    native.append(("SUPER+CTRL", direction, "move_client," + direction.lower()))
 def key(mods, symbol):
     return tuple(sorted(mods.strip().lower().split("+"))), symbol.strip().lower()
-blocked = {key(m,k) for m,k,_ in binds}
-blocked.update(key(mods,str(i)) for mods in ("SUPER","SUPER+CTRL") for i in range(1,10))
-blocked.add(key("ALT","shift_l"))
+blocked = {key(m,k) for m,k,_ in binds + native}
+blocked.update(key(mods,str(i)) for mods in ("SUPER","SUPER+CTRL","CTRL","ALT") for i in range(1,10))
+blocked.update(key(m,k) for m,k in [("ALT","space"),("ALT","Return"),("ALT","q"),("ALT","f"),("ALT","a"),("ALT","backslash"),("SUPER","m")])
+# Keep a safe explicit exit shortcut, rather than a single-modifier default.
+native.append(("SUPER+SHIFT","e","quit"))
+blocked.add(key("SUPER+SHIFT","e"))
 lines = []
 original = target.read_text() if target.is_file() else ""
 source = original if "# Deyra Shell Mango session" in original else base.read_text()
@@ -82,16 +99,19 @@ for line in source.splitlines():
         continue
     lines.append(line)
 lines += ["", "# Deyra Shell Mango session",
-          "tag_num=9", "xkb_rules_layout=us,ru", "xkb_rules_options=grp:alt_shift_toggle"]
+          "tag_num=9", "xkb_rules_layout=us,ru", "keymode=default",
+          "env=QT_QPA_PLATFORM,wayland"]
 for service in ["dunst", "blueman-applet", "quickshell --no-duplicate --config deyra-bar",
                 "quickshell --no-duplicate --config deyra-language",
-                cmd("deyra-wallpaper", "--restore") + " && " + cmd("deyra-refresh", "--startup")]:
+                cmd("deyra-wallpaper", "--restore")]:
     lines.append("exec_once=" + service)
 for mods, symbol, command in binds:
     lines.append("bind=" + mods + "," + symbol + ",spawn_shell," + command)
+for mods, symbol, action in native:
+    lines.append("bind=" + mods + "," + symbol + "," + action)
 for i in range(1,10):
-    lines.append("bind=SUPER," + str(i) + ",view," + str(i))
-    lines.append("bind=SUPER+CTRL," + str(i) + ",tag," + str(i))
+    lines.append("bind=SUPER," + str(i) + ",view," + str(i) + ",0")
+    lines.append("bind=SUPER+CTRL," + str(i) + ",tag," + str(i) + ",0")
 temporary = target.with_name("." + target.name + ".deyra-new")
 # Exclusive creation avoids following a pre-existing temporary symlink.
 with temporary.open("x") as out:
