@@ -55,8 +55,83 @@ def dispatch(old, args, lua):
         return subprocess.call(["hyprctl", "eval", "hl.dispatch(" + lua + ")"])
     return subprocess.call(["hyprctl", "dispatch", old, *args])
 
+def mango_list(data, key):
+    values = data.get(key, []) if isinstance(data, dict) else data
+    if not isinstance(values, list):
+        raise ValueError("Unexpected Mango IPC response: " + key)
+    return values
+
+def mango_workspaces(data):
+    workspaces = []
+    for m in mango_list(data, "monitors"):
+        name = m.get("name", "")
+        for t in m.get("tags", []):
+            index = int(t["index"])
+            active = bool(t.get("is_active", index in m.get("active_tags", [])))
+            workspaces.append({"id": name + ":" + str(index), "idx": index,
+                "output": name, "is_active": active,
+                "is_focused": active and bool(m.get("active", False))})
+    return {"WorkspacesChanged": {"workspaces": workspaces}}
+
+def mango_keyboard(data):
+    if isinstance(data, str):
+        name = data
+    else:
+        name = data.get("keyboardlayout") or data.get("layout") or data.get("name") or ""
+    if not isinstance(name, str) or not name:
+        return None
+    # The existing core maps layout names to its language display.
+    name = {"us": "English (US)", "ru": "Russian", "dk": "Danish",
+            "ua": "Ukrainian", "en": "English (US)"}.get(name.lower(), name)
+    return {"KeyboardLayoutsChanged": {"keyboard_layouts": {"names": [name], "current_idx": 0}}}
+
+def mango_watch(topic, convert):
+    # Direct socket subscription: no recurring polling or subprocess per event.
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.connect(os.environ["MANGO_INSTANCE_SIGNATURE"])
+        sock.sendall(("watch " + topic + "\n").encode())
+        last = None
+        with sock.makefile("r") as lines:
+            for line in lines:
+                if not line.strip():
+                    continue
+                data = convert(json.loads(line))
+                if data is not None and data != last:
+                    emit(data)
+                    last = data
+
+def mango_main(args):
+    if args == ["msg", "--json", "event-stream"]:
+        mango_watch("all-monitors", mango_workspaces)
+    elif args == ["layout-stream"]:
+        mango_watch("keyboardlayout", mango_keyboard)
+    elif args == ["msg", "--json", "windows"]:
+        data = json.loads(subprocess.check_output(
+            ["mmsg", "get", "all-clients"], text=True, timeout=5))
+        emit([{"id": w["id"], "app_id": w.get("appid", w.get("app_id", "")),
+               "title": w.get("title", ""), "is_focused": bool(w.get("is_focused", False))}
+              for w in mango_list(data, "clients") if "id" in w])
+    elif args[:3] == ["msg", "action", "focus-workspace"] and len(args) == 4:
+        number = int(args[3])
+        if not 1 <= number <= 31:
+            return 2
+        return subprocess.call(["mmsg", "dispatch", "view," + str(number)])
+    elif args[:4] == ["msg", "action", "focus-window", "--id"] and len(args) == 5:
+        if not args[4].isascii() or not args[4].isdigit():
+            return 2
+        return subprocess.call(["mmsg", "dispatch", "focusid", "client," + args[4]])
+    elif args == ["msg", "action", "switch-layout", "next"]:
+        return subprocess.call(["mmsg", "dispatch", "switch_keyboard_layout"])
+    elif args == ["msg", "action", "quit"]:
+        return subprocess.call(["mmsg", "dispatch", "quit"])
+    else:
+        return 2
+    return 0
+
 def main():
     args = sys.argv[1:]
+    if os.environ.get("MANGO_INSTANCE_SIGNATURE"):
+        return mango_main(args)
     if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         os.execvp("niri", ["niri", *args])
     if args == ["msg", "--json", "event-stream"]:
