@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" || -n "${MANGO_INSTANCE_SIGNATURE:-}" ]]; then
     "$HOME/.local/bin/deyra-compositor" layout-stream | "$HOME/.local/bin/deyra-core" layout --stdin
 else
     exec "$HOME/.local/bin/deyra-core" layout "$@"
