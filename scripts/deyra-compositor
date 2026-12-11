@@ -65,8 +65,10 @@ def mango_workspaces(data):
     workspaces = []
     for m in mango_list(data, "monitors"):
         name = m.get("name", "")
-        for t in m.get("tags", []):
-            index = int(t["index"])
+        tags = {int(t["index"]): t for t in m.get("tags", [])}
+        # Mango tags are fixed slots, including empty ones (1–9).
+        for index in range(1, 10):
+            t = tags.get(index, {})
             active = bool(t.get("is_active", index in m.get("active_tags", [])))
             workspaces.append({"id": name + ":" + str(index), "idx": index,
                 "output": name, "is_active": active,
@@ -113,7 +115,7 @@ def mango_main(args):
               for w in mango_list(data, "clients") if "id" in w])
     elif args[:3] == ["msg", "action", "focus-workspace"] and len(args) == 4:
         number = int(args[3])
-        if not 1 <= number <= 31:
+        if not 1 <= number <= 9:
             return 2
         return subprocess.call(["mmsg", "dispatch", "view," + str(number)])
     elif args[:4] == ["msg", "action", "focus-window", "--id"] and len(args) == 5:
