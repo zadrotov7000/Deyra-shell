@@ -99,7 +99,7 @@ for line in source.splitlines():
         continue
     lines.append(line)
 lines += ["", "# Deyra Shell Mango session",
-          "tag_num=9", "xkb_rules_layout=us,ru", "keymode=default",
+          "tag_num=9", "xkb_rules_layout=us,ru", "key_mode=default",
           "env=QT_QPA_PLATFORM,wayland"]
 for service in ["dunst", "blueman-applet", "quickshell --no-duplicate --config deyra-bar",
                 "quickshell --no-duplicate --config deyra-language",
