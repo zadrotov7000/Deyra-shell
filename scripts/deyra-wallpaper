@@ -42,6 +42,27 @@ set_wallpaper() (
         IFS= read -r previous < "$state_file" || true
     fi
 
+    # Mango uses a dedicated static background by default. Avoid a daemon
+    # left from a different Wayland compositor and preserve the common selection.
+    if [[ -n "${MANGO_INSTANCE_SIGNATURE:-}" ]] && command -v swaybg >/dev/null 2>&1; then
+        local runtime="${XDG_RUNTIME_DIR:-/run/user/$UID}" session_key pid_file old_pid=""
+        session_key="$(printf '%s' "$MANGO_INSTANCE_SIGNATURE" | sha256sum | cut -c1-24)"
+        pid_file="$runtime/deyra-mango-wallpaper-$session_key.pid"
+        if [[ -r "$pid_file" ]]; then read -r old_pid < "$pid_file" || true; fi
+        nohup swaybg -i "$image" -m fill >>"$state_home/wallpaper.log" 2>&1 </dev/null 7>&- &
+        new_pid=$!
+        sleep 0.4
+        if ! kill -0 "$new_pid" 2>/dev/null; then
+            notify "Mango wallpaper failed. See wallpaper.log."
+            return 1
+        fi
+        if [[ "$old_pid" =~ ^[0-9]+$ && "$old_pid" != "$new_pid" && -r "/proc/$old_pid/environ" ]] &&
+            [[ "$(cat "/proc/$old_pid/comm" 2>/dev/null || true)" == swaybg ]] &&
+            grep -zFxq "MANGO_INSTANCE_SIGNATURE=$MANGO_INSTANCE_SIGNATURE" "/proc/$old_pid/environ"; then
+            kill -TERM "$old_pid" 2>/dev/null || true
+        fi
+        printf '%s\n' "$new_pid" > "$pid_file"
+    else
     for candidate in awww swww; do
         if command -v "$candidate" >/dev/null 2>&1 && query="$("$candidate" query 2>/dev/null)" && [[ -n "$query" ]]; then
             backend="$candidate"
@@ -112,6 +133,8 @@ set_wallpaper() (
         return 1
     fi
 
+    fi # Mango static backend / existing animated backend
+
     # Only publish the new path after the wallpaper backend accepted it.
     printf '%s\n' "$image" > "$state_file.tmp"
     mv -f -- "$state_file.tmp" "$state_file"
@@ -138,6 +161,7 @@ case "${1:-pick}" in
             set_wallpaper "$saved_image" restore
         else
             notify "No saved wallpaper or images in the shared wallpaper library."
+            exit 1
         fi
         exit 0
         ;;
