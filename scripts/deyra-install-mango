@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Install a separate Mango session; never overwrite the existing Mango or Niri config.
+set -euo pipefail
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
+bin="$HOME/.local/bin"
+export PATH="$bin:$PATH"
+command -v mango >/dev/null && command -v mmsg >/dev/null || { echo "Install MangoWM and mmsg first." >&2; exit 1; }
+for app in deyra-bar deyra-language deyra-switcher deyra-lock-screen; do
+    [[ -s "$config_home/quickshell/$app/shell.qml" ]] || { echo "Install Deyra Shell first: bash install.sh --mango" >&2; exit 1; }
+done
+for helper in deyra-core deyra-terminal deyra-wallpaper deyra-launcher deyra-dashboard deyra-wifi deyra-switcher deyra-lock-screen; do
+    [[ -x "$bin/$helper" ]] || { echo "Missing installed helper: $helper" >&2; exit 1; }
+done
+backup="$state_home/deyra-shell/backups/mango-$(date +%Y%m%d-%H%M%S)-$$"
+mkdir -p "$backup" "$config_home/mango"
+for helper in deyra-compositor deyra-layout deyra-refresh; do
+    [[ ! -L "$bin/$helper" ]] || { echo "Refusing to overwrite symlink: $bin/$helper" >&2; exit 1; }
+    if [[ -f "$bin/$helper" ]]; then cp -p "$bin/$helper" "$backup/$helper"; fi
+done
+python3 - "$ROOT/scripts/deyra-compositor" <<'PY'
+import sys
+from pathlib import Path
+compile(Path(sys.argv[1]).read_text(), sys.argv[1], "exec")
+PY
+bash -n "$ROOT/scripts/deyra-layout"
+bash -n "$ROOT/scripts/deyra-refresh"
+python3 - "$config_home/mango" "$bin" "$backup" <<'PY'
+import re, shlex, shutil, sys
+from pathlib import Path
+config, bin_dir, backup = map(Path, sys.argv[1:])
+# Use the packaged default as a clean base rather than changing personal bindings.
+base = Path("/etc/mango/config.conf")
+if not base.is_file():
+    raise SystemExit("Packaged default /etc/mango/config.conf missing; no config written.")
+target = config / "deyra-session.conf"
+if target.is_symlink():
+    raise SystemExit("Refusing to overwrite symlink: " + str(target))
+if target.exists():
+    shutil.copy2(target, backup / target.name)
+def cmd(name, extra=""):
+    return shlex.quote(str(bin_dir / name)) + (" " + extra if extra else "")
+binds = [
+    ("SUPER","d",cmd("deyra-launcher")),
+    ("SUPER","b",cmd("deyra-wallpaper")),
+    ("SUPER","n",cmd("deyra-wifi")),
+    ("SUPER+SHIFT","space",cmd("deyra-dashboard")),
+    ("SUPER","Return",cmd("deyra-terminal")),
+    ("SUPER+ALT","l",cmd("deyra-lock-screen")),
+    ("ALT","Tab",cmd("deyra-switcher","next")),
+    ("ALT+SHIFT","Tab",cmd("deyra-switcher","previous")),
+]
+def key(mods, symbol):
+    return tuple(sorted(mods.strip().lower().split("+"))), symbol.strip().lower()
+blocked = {key(m,k) for m,k,_ in binds}
+blocked.update(key("SUPER",str(i)) for i in range(1,10))
+blocked.add(key("ALT","shift_l"))
+lines = []
+for line in base.read_text().splitlines():
+    match = re.match(r"\s*bind[a-z]*\s*=\s*([^,]+),([^,]+),", line, re.I)
+    if match and key(*match.groups()) in blocked:
+        continue
+    # Avoid loading the packaged default bar or other desktop startup programs.
+    if re.match(r"\s*(exec(?:[-_]once)?|source(?:_optional)?)\s*=", line):
+        continue
+    if re.match(r"\s*(kb_layout|kb_options)\s*=", line):
+        continue
+    lines.append(line)
+lines += ["", "# Deyra Shell experimental Mango session",
+          "kb_layout=us,ru", "kb_options=grp:alt_shift_toggle",
+          "key_mode=default"]
+for service in ["dunst", "quickshell --no-duplicate --config deyra-bar",
+                "quickshell --no-duplicate --config deyra-language",
+                cmd("deyra-wallpaper", "--restore")]:
+    lines.append("exec_once=" + service)
+for mods, symbol, command in binds:
+    lines.append("bind=" + mods + "," + symbol + ",spawn_shell," + command)
+for i in range(1,10):
+    lines.append("bind=SUPER," + str(i) + ",view," + str(i))
+target.write_text("\n".join(lines) + "\n")
+PY
+for helper in deyra-compositor deyra-layout deyra-refresh; do
+    install -m 0755 "$ROOT/scripts/$helper" "$bin/$helper"
+done
+printf 'Mango session prepared. Backups: %s\n' "$backup"
+printf 'Log out of the existing compositor, then run in a TTY:\n  mango -c %q\n' "$config_home/mango/deyra-session.conf"
