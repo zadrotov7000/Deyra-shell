@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Install a separate Mango session; never overwrite the existing Mango or Niri config.
+# Install Deyra for Mango; back up existing Mango configuration, leave Niri alone.
 set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
 bin="$HOME/.local/bin"
 export PATH="$bin:$PATH"
+mode="${1:---default}"
+case "$mode" in --default|--isolated) ;; *) echo "Usage: $0 [--default|--isolated]" >&2; exit 2 ;; esac
 command -v mango >/dev/null && command -v mmsg >/dev/null || { echo "Install MangoWM and mmsg first." >&2; exit 1; }
 for app in deyra-bar deyra-language deyra-switcher deyra-lock; do
     [[ -s "$config_home/quickshell/$app/shell.qml" ]] || { echo "Install Deyra Shell first: bash install.sh --mango" >&2; exit 1; }
@@ -26,15 +28,16 @@ compile(Path(sys.argv[1]).read_text(), sys.argv[1], "exec")
 PY
 bash -n "$ROOT/scripts/deyra-layout"
 bash -n "$ROOT/scripts/deyra-refresh"
-python3 - "$config_home/mango" "$bin" "$backup" <<'PY'
+python3 - "$config_home/mango" "$bin" "$backup" "$mode" <<'PY'
 import re, shlex, shutil, sys
 from pathlib import Path
-config, bin_dir, backup = map(Path, sys.argv[1:])
+config, bin_dir, backup = map(Path, sys.argv[1:4])
+mode = sys.argv[4]
 # Use the packaged default as a clean base rather than changing personal bindings.
 base = Path("/etc/mango/config.conf")
 if not base.is_file():
     raise SystemExit("Packaged default /etc/mango/config.conf missing; no config written.")
-target = config / "deyra-session.conf"
+target = config / ("config.conf" if mode == "--default" else "deyra-session.conf")
 if target.is_symlink():
     raise SystemExit("Refusing to overwrite symlink: " + str(target))
 if target.exists():
@@ -64,24 +67,34 @@ for line in base.read_text().splitlines():
     # Avoid loading the packaged default bar or other desktop startup programs.
     if re.match(r"\s*(exec(?:[-_]once)?|source(?:_optional)?)\s*=", line):
         continue
-    if re.match(r"\s*(kb_layout|kb_options)\s*=", line):
+    if re.match(r"\s*(kb_layout|kb_options|xkb_rules_layout|xkb_rules_options|tag_num)\s*=", line):
         continue
     lines.append(line)
-lines += ["", "# Deyra Shell experimental Mango session",
-          "kb_layout=us,ru", "kb_options=grp:alt_shift_toggle",
-          "key_mode=default"]
+lines += ["", "# Deyra Shell Mango session",
+          "tag_num=9", "xkb_rules_layout=us,ru", "xkb_rules_options=grp:alt_shift_toggle"]
 for service in ["dunst", "quickshell --no-duplicate --config deyra-bar",
                 "quickshell --no-duplicate --config deyra-language",
-                cmd("deyra-wallpaper", "--restore")]:
+                cmd("deyra-wallpaper", "--restore") + " && " + cmd("deyra-refresh", "--startup")]:
     lines.append("exec_once=" + service)
 for mods, symbol, command in binds:
     lines.append("bind=" + mods + "," + symbol + ",spawn_shell," + command)
 for i in range(1,10):
     lines.append("bind=SUPER," + str(i) + ",view," + str(i))
-target.write_text("\n".join(lines) + "\n")
+temporary = target.with_name("." + target.name + ".deyra-new")
+# Exclusive creation avoids following a pre-existing temporary symlink.
+with temporary.open("x") as out:
+    out.write("\n".join(lines) + "\n")
+temporary.replace(target)
 PY
+if [[ -d "$ROOT/wallpapers" && -x "$bin/deyra-wallpapers" ]]; then
+    "$bin/deyra-wallpapers" seed "$ROOT/wallpapers"
+fi
 for helper in deyra-compositor deyra-layout deyra-refresh; do
     install -m 0755 "$ROOT/scripts/$helper" "$bin/$helper"
 done
 printf 'Mango session prepared. Backups: %s\n' "$backup"
-printf 'Log out of the existing compositor, then run in a TTY:\n  mango -c %q\n' "$config_home/mango/deyra-session.conf"
+if [[ "$mode" == --default ]]; then
+    printf 'Log out and select Mango at the login screen, or run mango from a TTY.\n'
+else
+    printf 'Log out of the existing compositor, then run in a TTY:\n  mango -c %q\n' "$config_home/mango/deyra-session.conf"
+fi
