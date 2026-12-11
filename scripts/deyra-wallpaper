@@ -42,81 +42,43 @@ set_wallpaper() (
         IFS= read -r previous < "$state_file" || true
     fi
 
-    # Mango uses a dedicated static background by default. Avoid a daemon
-    # left from a different Wayland compositor and preserve the common selection.
-    if [[ -n "${MANGO_INSTANCE_SIGNATURE:-}" ]] && command -v swaybg >/dev/null 2>&1; then
-        local runtime="${XDG_RUNTIME_DIR:-/run/user/$UID}" session_key pid_file old_pid=""
-        session_key="$(printf '%s' "$MANGO_INSTANCE_SIGNATURE" | sha256sum | cut -c1-24)"
-        pid_file="$runtime/deyra-mango-wallpaper-$session_key.pid"
-        if [[ -r "$pid_file" ]]; then read -r old_pid < "$pid_file" || true; fi
-        nohup swaybg -i "$image" -m fill >>"$state_home/wallpaper.log" 2>&1 </dev/null 7>&- &
-        new_pid=$!
-        sleep 0.4
-        if ! kill -0 "$new_pid" 2>/dev/null; then
-            notify "Mango wallpaper failed. See wallpaper.log."
-            return 1
-        fi
-        if [[ "$old_pid" =~ ^[0-9]+$ && "$old_pid" != "$new_pid" && -r "/proc/$old_pid/environ" ]] &&
-            [[ "$(cat "/proc/$old_pid/comm" 2>/dev/null || true)" == swaybg ]] &&
-            grep -zFxq "MANGO_INSTANCE_SIGNATURE=$MANGO_INSTANCE_SIGNATURE" "/proc/$old_pid/environ"; then
-            kill -TERM "$old_pid" 2>/dev/null || true
-        fi
-        printf '%s\n' "$new_pid" > "$pid_file"
-    else
+    # Prefer animated backends; fall back only if no daemon can apply the image.
+    local applied=0
     for candidate in awww swww; do
-        if command -v "$candidate" >/dev/null 2>&1 && query="$("$candidate" query 2>/dev/null)" && [[ -n "$query" ]]; then
-            backend="$candidate"
-            break
+        command -v "$candidate" >/dev/null 2>&1 || continue
+        started=0
+        if ! query="$("$candidate" query 2>>"$state_home/wallpaper.log")" || [[ -z "$query" ]]; then
+            command -v "$candidate-daemon" >/dev/null 2>&1 || continue
+            nohup "$candidate-daemon" >>"$state_home/wallpaper.log" 2>&1 </dev/null 7>&- &
+            started=1
+            for attempt in {1..50}; do
+                if query="$("$candidate" query 2>/dev/null)" && [[ -n "$query" ]]; then break; fi
+                sleep 0.1
+            done
         fi
-    done
-    if [[ -z "$backend" ]]; then
-        for candidate in awww swww; do
-            if command -v "$candidate" >/dev/null 2>&1 && command -v "$candidate-daemon" >/dev/null 2>&1; then
-                backend="$candidate"
-                nohup "$backend-daemon" >>"$state_home/wallpaper.log" 2>&1 </dev/null 7>&- &
-                started=1
-                for attempt in {1..50}; do
-                    if query="$("$backend" query 2>/dev/null)" && [[ -n "$query" ]]; then break; fi
-                    sleep 0.1
-                done
-                break
-            fi
-        done
-    fi
-
-    if [[ -n "$backend" ]]; then
-        if ! query="$("$backend" query 2>>"$state_home/wallpaper.log")" || [[ -z "$query" ]]; then
-            notify "Wallpaper daemon is not ready. See wallpaper.log."
-            return 1
+        if ! query="$("$candidate" query 2>>"$state_home/wallpaper.log")" || [[ -z "$query" ]]; then
+            continue
         fi
-        # Seed the previous picture if the animated daemon is new or has no image.
         if [[ "$mode" != restore && "$previous" != "$image" && -f "$previous" &&
               ( "$started" == 1 || "${query,,}" != *image:* ) ]]; then
-            if ! "$backend" img --transition-type none -- "$previous" >>"$state_home/wallpaper.log" 2>&1; then
-                notify "Could not seed the previous wallpaper. See wallpaper.log."
-                return 1
-            fi
+            "$candidate" img --transition-type none -- "$previous" >>"$state_home/wallpaper.log" 2>&1 || continue
             sleep 0.2
         fi
         if [[ "$mode" == restore || -z "$previous" || "$previous" == "$image" ]]; then
-            if ! "$backend" img --transition-type none -- "$image" >>"$state_home/wallpaper.log" 2>&1; then
-                notify "Wallpaper could not be loaded. See wallpaper.log."
-                return 1
-            fi
+            "$candidate" img --transition-type none -- "$image" >>"$state_home/wallpaper.log" 2>&1 || continue
             sleep 0.2
         else
-            # Keep the existing daemon alive and reveal the new image from its center.
-            if ! "$backend" img --filter Bilinear --transition-type center --transition-duration 0.95 --transition-fps 60 -- "$image" >>"$state_home/wallpaper.log" 2>&1; then
-                notify "Wallpaper transition failed. See wallpaper.log."
-                return 1
-            fi
-            # Give the replacement time to display before retiring a legacy swaybg.
+            "$candidate" img --filter Bilinear --transition-type center --transition-duration 0.95 --transition-fps 60 -- "$image" >>"$state_home/wallpaper.log" 2>&1 || continue
             sleep 1
         fi
+        applied=1
+        backend="$candidate"
+        break
+    done
+
+    if ((applied)); then
         stop_previous_swaybg "$previous" ""
     elif command -v swaybg >/dev/null 2>&1; then
-        # Static fallback: start the new surface before retiring the old one.
-        # swaybg cannot animate; keep it for systems without an animated daemon.
         nohup swaybg -i "$image" -m fill >>"$state_home/wallpaper.log" 2>&1 </dev/null 7>&- &
         new_pid=$!
         sleep 0.5
@@ -125,21 +87,17 @@ set_wallpaper() (
             return 1
         fi
         stop_previous_swaybg "$previous" "$new_pid"
-        if [[ "$mode" != restore ]]; then
-            notify "Static wallpaper applied. Install awww or swww for transitions."
-        fi
+        notify "Static wallpaper fallback: animated backend unavailable. See wallpaper.log."
     else
-        notify "Install awww, swww or swaybg to display wallpapers."
+        notify "Wallpaper backends failed. See wallpaper.log."
         return 1
     fi
-
-    fi # Mango static backend / existing animated backend
 
     # Only publish the new path after the wallpaper backend accepted it.
     printf '%s\n' "$image" > "$state_file.tmp"
     mv -f -- "$state_file.tmp" "$state_file"
 
-    if [[ "$mode" != restore ]]; then
+    if [[ "$mode" != restore || -n "${MANGO_INSTANCE_SIGNATURE:-}" ]]; then
         # Palette-only refresh: no wallpaper reset, no compositor restart.
         if ! "$HOME/.local/bin/deyra-refresh" --wallpaper; then
             notify "Wallpaper changed, but colors could not be updated. See matugen.log."
@@ -227,7 +185,7 @@ close_gallery() {
     fi
 }
 trap close_gallery USR1
-printf '%s\n' "$" > "$gallery_pid_file"
+printf '%s\n' "$$" > "$gallery_pid_file"
 selection_file="$(mktemp "$state_home/.gallery-result.XXXXXXXX")"
 "$picker" "$wallpaper_dir" "$state_file" > "$selection_file" 9>&- &
 gallery_pid=$!
