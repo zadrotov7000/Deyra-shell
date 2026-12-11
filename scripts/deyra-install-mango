@@ -7,7 +7,7 @@ state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
 bin="$HOME/.local/bin"
 export PATH="$bin:$PATH"
 command -v mango >/dev/null && command -v mmsg >/dev/null || { echo "Install MangoWM and mmsg first." >&2; exit 1; }
-for app in deyra-bar deyra-language deyra-switcher deyra-lock-screen; do
+for app in deyra-bar deyra-language deyra-switcher deyra-lock; do
     [[ -s "$config_home/quickshell/$app/shell.qml" ]] || { echo "Install Deyra Shell first: bash install.sh --mango" >&2; exit 1; }
 done
 for helper in deyra-core deyra-terminal deyra-wallpaper deyra-launcher deyra-dashboard deyra-wifi deyra-switcher deyra-lock-screen; do
