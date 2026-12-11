@@ -55,7 +55,7 @@ fi
 
 # Update the Niri border include from the same Matugen colors.
 # One Rust process per palette refresh; no permanently running daemon.
-if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" && -x "$HOME/.local/bin/deyra-windowfx" ]]; then
+if [[ -n "${NIRI_SOCKET:-}" && -z "${MANGO_INSTANCE_SIGNATURE:-}" && -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" && -x "$HOME/.local/bin/deyra-windowfx" ]]; then
     if ! "$HOME/.local/bin/deyra-windowfx" "$config_home/waybar/colors.css" "$config_home/niri/deyra-windowfx.kdl"; then
         notify "Window borders could not be recolored. Check Matugen palette."
     fi
