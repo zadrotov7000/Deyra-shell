@@ -32,6 +32,7 @@ for script in \
     "$ROOT/install.sh" \
     "$ROOT/scripts/deyra-check-dependencies" \
     "$ROOT/scripts/deyra-install-dependencies" \
+    "$ROOT/scripts/deyra-install-mango" \
     "$ROOT/scripts/deyra-install-wallpaper-backend" \
     "$ROOT/scripts/deyra-install-icon-fonts" \
     "$ROOT/scripts/deyra-install-ui-fonts" \
@@ -286,7 +287,9 @@ if [[ -e "$LOCAL_BIN/deyra-wallpaper-gallery" ]]; then
 fi
 progress_run 75 "Building Rust wallpaper gallery" bash "$ROOT/scripts/deyra-build-wallpaper-gallery" "$LOCAL_BIN/deyra-wallpaper-gallery"
 
-WALLPAPER_DIR="$DATA_HOME/deyra-shell/wallpapers" python3 "$ROOT/scripts/deyra-wallpapers" seed "$ROOT/wallpapers"
+if [[ -d "$ROOT/wallpapers" ]]; then
+    WALLPAPER_DIR="$DATA_HOME/deyra-shell/wallpapers" python3 "$ROOT/scripts/deyra-wallpapers" seed "$ROOT/wallpapers"
+fi
 progress_mark 79 "Copying wallpapers"
 
 if [[ -e "$LOCAL_BIN/deyra-core" ]]; then
@@ -395,7 +398,7 @@ if ! bash "$ROOT/scripts/deyra-apply-stationary-wallpaper"; then
 fi
 
 elif [[ "$COMPOSITOR" == mango ]]; then
-    bash "$ROOT/scripts/deyra-install-mango"
+    bash "$ROOT/scripts/deyra-install-mango" --default
     progress_mark 91 "Preparing MangoWM session (experimental)"
 else
     bash "$ROOT/scripts/deyra-install-hyprland" "$CONFIG_HOME" "$LOCAL_BIN" "$BACKUP"
