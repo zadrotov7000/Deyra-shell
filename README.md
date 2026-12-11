@@ -61,15 +61,11 @@ For Hyprland, the installer creates separate configuration includes instead of r
 
 Requires MangoWM with JSON IPC support (`mmsg` and `MANGO_INSTANCE_SIGNATURE`), targeting 0.18.2. Runtime behavior is not yet verified.
 
-If Deyra Shell is already installed, run `bash scripts/deyra-install-mango` from this checkout instead of rebuilding the native helpers. The script backs up and replaces only three shared integration helpers and generates a separate session configuration from `/etc/mango/config.conf`. It does not modify the ordinary Mango or Niri configuration. Existing personal Mango settings are not copied.
+Choose option 3 in `bash install.sh`, or run `bash install.sh --mango` for the full installation (native helpers, QML, themes and gallery). Select Mango in your login screen after signing out, or run `mango` from a TTY. The installer backs up the old Mango config before writing `~/.config/mango/config.conf`; Niri and Hyprland configs are untouched.
 
-Log out of the current desktop, then from a TTY:
+Already using Deyra? Run `bash scripts/deyra-install-mango` to configure the ordinary Mango session without rebuilding native helpers, or add `--isolated` to generate a separate test config (`mango -c ~/.config/mango/deyra-session.conf`). All compositors share the existing wallpaper folder and saved wallpaper selection; the installer seeds any bundled images without overwriting user images.
 
-```bash
-mango -c "${XDG_CONFIG_HOME:-$HOME/.config}/mango/deyra-session.conf"
-```
-
-This session starts the Deyra bar, language OSD, Dunst and wallpaper restoration, and binds the standard Deyra launcher, dashboard, gallery and switcher shortcuts. The IPC bridge subscribes to workspace events and implements window selection. Native Niri-specific window effects are not ported. Multi-monitor tag selection, keyboard events, session locking and other compositor-specific behavior require live testing. Do not rely on the lock screen for security until tested. The main-branch graphical updater does not update this experimental branch; update the test checkout manually.
+The session starts the Deyra bar, language OSD, Dunst and wallpaper restoration, and binds the standard Deyra launcher, dashboard, gallery and switcher shortcuts. The IPC bridge subscribes to workspace events and implements window selection. Native Niri-specific window effects are not ported. Multi-monitor tag selection, keyboard events, session locking and other compositor-specific behavior require live testing. Do not rely on the lock screen for security until tested. The graphical updater follows main. Mango runtime support remains experimental.
 
 Core dependencies include Quickshell with PAM and QtQuick.Effects support, Matugen, Rust/Cargo, a C compiler, GTK4, GTK4 Layer Shell, Dunst, NetworkManager, PipeWire/WirePlumber, brightnessctl and playerctl.
 
