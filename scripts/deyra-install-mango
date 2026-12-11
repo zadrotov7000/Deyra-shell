@@ -17,7 +17,7 @@ for helper in deyra-core deyra-terminal deyra-wallpaper deyra-launcher deyra-das
 done
 backup="$state_home/deyra-shell/backups/mango-$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -p "$backup" "$config_home/mango"
-for helper in deyra-compositor deyra-layout deyra-refresh; do
+for helper in deyra-compositor deyra-layout deyra-refresh deyra-wallpaper; do
     [[ ! -L "$bin/$helper" ]] || { echo "Refusing to overwrite symlink: $bin/$helper" >&2; exit 1; }
     if [[ -f "$bin/$helper" ]]; then cp -p "$bin/$helper" "$backup/$helper"; fi
 done
@@ -28,6 +28,7 @@ compile(Path(sys.argv[1]).read_text(), sys.argv[1], "exec")
 PY
 bash -n "$ROOT/scripts/deyra-layout"
 bash -n "$ROOT/scripts/deyra-refresh"
+bash -n "$ROOT/scripts/deyra-wallpaper"
 python3 - "$config_home/mango" "$bin" "$backup" "$mode" <<'PY'
 import re, shlex, shutil, sys
 from pathlib import Path
@@ -60,7 +61,11 @@ blocked = {key(m,k) for m,k,_ in binds}
 blocked.update(key("SUPER",str(i)) for i in range(1,10))
 blocked.add(key("ALT","shift_l"))
 lines = []
-for line in base.read_text().splitlines():
+original = target.read_text() if target.is_file() else ""
+source = original if "# Deyra Shell Mango session" in original else base.read_text()
+for line in source.splitlines():
+    if line.strip() == "# Deyra Shell Mango session":
+        continue
     match = re.match(r"\s*bind[a-z]*\s*=\s*([^,]+),([^,]+),", line, re.I)
     if match and key(*match.groups()) in blocked:
         continue
@@ -89,7 +94,7 @@ PY
 if [[ -d "$ROOT/wallpapers" && -x "$bin/deyra-wallpapers" ]]; then
     "$bin/deyra-wallpapers" seed "$ROOT/wallpapers"
 fi
-for helper in deyra-compositor deyra-layout deyra-refresh; do
+for helper in deyra-compositor deyra-layout deyra-refresh deyra-wallpaper; do
     install -m 0755 "$ROOT/scripts/$helper" "$bin/$helper"
 done
 printf 'Mango session prepared. Backups: %s\n' "$backup"
