@@ -4,7 +4,7 @@ A lightweight, customizable Wayland desktop shell designed for everyday use, inc
 
 **Status: public beta. Expect bugs and incomplete features; report reproducible issues.**
 
-**Niri · Hyprland (beta) · Quickshell · QML · Rust · C · GTK4 · Matugen**
+**Niri · Hyprland (beta) · MangoWM (experimental) · Quickshell · QML · Rust · C · GTK4 · Matugen**
 
 ## Features
 
@@ -27,6 +27,7 @@ A lightweight, customizable Wayland desktop shell designed for everyday use, inc
 | --- | --- |
 | Niri | Primary supported compositor |
 | Hyprland | Beta integration |
+| MangoWM | Experimental integration (JSON IPC) |
 
 Hyprland support includes separate configuration files, a compositor IPC adapter and shell shortcuts. Runtime compatibility is not fully tested. Niri-specific window effects and native terminal blur are not available on Hyprland.
 
@@ -34,7 +35,7 @@ Hyprland support includes separate configuration files, a compositor IPC adapter
 
 Deyra Shell is developed primarily on Debian 13 (Trixie). Dependency installation recipes are also available for several other distributions, but compatibility may vary.
 
-Install Niri or Hyprland first and start it once to generate its default configuration. Run the installer as your normal desktop user, not as root.
+Install Niri, Hyprland or MangoWM first and start it once to generate its default configuration. Run the installer as your normal desktop user, not as root.
 
 ```bash
 git clone https://github.com/zadrotov7000/Deyra-shell.git
@@ -42,18 +43,29 @@ cd Deyra-shell
 bash install.sh
 ```
 
-The terminal installer displays a battery-style progress indicator and lets you choose Niri or beta Hyprland integration. It checks dependencies, offers to install missing ones and backs up affected configuration files.
+The terminal installer displays a battery-style progress indicator and lets you choose Niri, Hyprland or experimental MangoWM integration. It checks dependencies, offers to install missing ones and backs up affected configuration files.
 
 ### Installer options
 
 ```bash
 bash install.sh --niri
 bash install.sh --hyprland
+bash install.sh --mango
 bash install.sh --install-deps
 bash install.sh --skip-deps
 ```
 
 For Hyprland, the installer creates separate configuration includes instead of replacing your main configuration. Review existing shortcuts, follow the printed instructions to enable the generated include and restart Hyprland.
+
+### MangoWM test session
+
+Requires MangoWM with JSON IPC support (`mmsg` and `MANGO_INSTANCE_SIGNATURE`), targeting 0.18.2. Runtime behavior is not yet verified.
+
+Choose option 3 in `bash install.sh`, or run `bash install.sh --mango` for the full installation (native helpers, QML, themes and gallery). Select Mango in your login screen after signing out, or run `mango` from a TTY. The installer backs up the old Mango config before writing `~/.config/mango/config.conf`; Niri and Hyprland configs are untouched.
+
+Already using Deyra? Run `bash scripts/deyra-install-mango` to configure the ordinary Mango session without rebuilding native helpers, or add `--isolated` to generate a separate test config (`mango -c ~/.config/mango/deyra-session.conf`). All compositors share the existing wallpaper folder and saved wallpaper selection; the installer seeds any bundled images without overwriting user images.
+
+The session starts the Deyra bar, language OSD, Dunst and wallpaper restoration, and binds the standard Deyra launcher, dashboard, gallery and switcher shortcuts. The IPC bridge subscribes to workspace events and implements window selection. Native Niri-specific window effects are not ported. Multi-monitor tag selection, keyboard events, session locking and other compositor-specific behavior require live testing. Do not rely on the lock screen for security until tested. The graphical updater follows main. Mango runtime support remains experimental.
 
 Core dependencies include Quickshell with PAM and QtQuick.Effects support, Matugen, Rust/Cargo, a C compiler, GTK4, GTK4 Layer Shell, Dunst, NetworkManager, PipeWire/WirePlumber, brightnessctl and playerctl.
 

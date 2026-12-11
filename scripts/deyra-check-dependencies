@@ -4,7 +4,9 @@ set -u
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
 required=(fastfetch starship flock dunst dunstctl waybar nm-applet blueman-applet fc-list fc-cache matugen quickshell playerctl wpctl pavucontrol nmcli blueman-manager bluetoothctl brightnessctl curl python3 cargo rustc pkg-config pgrep pkill)
-if [[ "${DEYRA_COMPOSITOR:-}" == hyprland || ( -z "${DEYRA_COMPOSITOR:-}" && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ) ]]; then
+if [[ "${DEYRA_COMPOSITOR:-}" == mango || ( -z "${DEYRA_COMPOSITOR:-}" && -n "${MANGO_INSTANCE_SIGNATURE:-}" ) ]]; then
+    required+=(mango mmsg)
+elif [[ "${DEYRA_COMPOSITOR:-}" == hyprland || ( -z "${DEYRA_COMPOSITOR:-}" && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ) ]]; then
     required+=(Hyprland hyprctl)
 else
     required+=(niri)

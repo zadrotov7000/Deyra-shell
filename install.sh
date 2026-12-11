@@ -12,7 +12,7 @@ INSTALL_DEPS=0
 SKIP_DEPS=0
 COMPOSITOR=""
 BRAND="Deyra Shell Beta"
-EDITION="BETA · NIRI / HYPRLAND"
+EDITION="BETA · NIRI / HYPRLAND / MANGO"
 source "$ROOT/scripts/deyra-installer-ui"
 if ((EUID == 0)); then
     echo "Run the installer as your normal desktop user, without sudo." >&2
@@ -21,7 +21,7 @@ fi
 
 usage() {
     cat <<'USAGE'
-Usage: ./install.sh [--install-deps | --skip-deps] [--niri | --hyprland]
+Usage: ./install.sh [--install-deps | --skip-deps] [--niri | --hyprland | --mango]
 
   --install-deps  Install missing system dependencies using the distro package manager.
   --skip-deps     Skip the dependency prompt and print the checker command.
@@ -32,6 +32,7 @@ for script in \
     "$ROOT/install.sh" \
     "$ROOT/scripts/deyra-check-dependencies" \
     "$ROOT/scripts/deyra-install-dependencies" \
+    "$ROOT/scripts/deyra-install-mango" \
     "$ROOT/scripts/deyra-install-wallpaper-backend" \
     "$ROOT/scripts/deyra-install-icon-fonts" \
     "$ROOT/scripts/deyra-install-ui-fonts" \
@@ -85,6 +86,7 @@ for arg in "$@"; do
     case "$arg" in
         --niri) COMPOSITOR=niri ;;
         --hyprland) COMPOSITOR=hyprland ;;
+        --mango) COMPOSITOR=mango ;;
         --install-deps) INSTALL_DEPS=1 ;;
         --skip-deps) SKIP_DEPS=1 ;;
         -h|--help) usage; exit 0 ;;
@@ -97,15 +99,17 @@ if [[ -z "$COMPOSITOR" ]]; then
     default=niri
     if [[ -s "$STATE_HOME/deyra-shell/installed-compositor" && ! -t 0 ]]; then
         read -r default < "$STATE_HOME/deyra-shell/installed-compositor" || default=niri
+    elif [[ -n "${MANGO_INSTANCE_SIGNATURE:-}" ]]; then default=mango
     elif [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then default=hyprland
     fi
-    [[ "$default" == niri || "$default" == hyprland ]] || default=niri
+    [[ "$default" == niri || "$default" == hyprland || "$default" == mango ]] || default=niri
     if [[ -t 0 ]]; then
-        printf '   1  Niri      · primary integration\n   2  Hyprland  · beta integration\n\n' >&2
-        read -r -p "   Select compositor [1/2, default $default]: " answer || exit 1
+        printf '   1  Niri      · primary integration\n   2  Hyprland  · beta integration\n   3  MangoWM   · experimental integration\n\n' >&2
+        read -r -p "   Select compositor [1/2/3, default $default]: " answer || exit 1
         case "$answer" in
             1|niri) COMPOSITOR=niri ;;
             2|hyprland) COMPOSITOR=hyprland ;;
+            3|mango) COMPOSITOR=mango ;;
             "") COMPOSITOR="$default" ;;
             *) echo "Invalid selection." >&2; exit 2 ;;
         esac
@@ -114,6 +118,9 @@ if [[ -z "$COMPOSITOR" ]]; then
     fi
 fi
 export DEYRA_COMPOSITOR="$COMPOSITOR"
+if [[ "$COMPOSITOR" == mango ]]; then
+    command -v mango >/dev/null && command -v mmsg >/dev/null || { echo "Install MangoWM and mmsg first." >&2; exit 1; }
+fi
 if [[ "$COMPOSITOR" == hyprland ]]; then
     command -v Hyprland >/dev/null && command -v hyprctl >/dev/null || { echo "Install Hyprland first, then rerun the installer." >&2; exit 1; }
     if [[ ! -s "$CONFIG_HOME/hypr/hyprland.lua" && ! -s "$CONFIG_HOME/hypr/hyprland.conf" ]]; then
@@ -280,7 +287,9 @@ if [[ -e "$LOCAL_BIN/deyra-wallpaper-gallery" ]]; then
 fi
 progress_run 75 "Building Rust wallpaper gallery" bash "$ROOT/scripts/deyra-build-wallpaper-gallery" "$LOCAL_BIN/deyra-wallpaper-gallery"
 
-WALLPAPER_DIR="$DATA_HOME/deyra-shell/wallpapers" python3 "$ROOT/scripts/deyra-wallpapers" seed "$ROOT/wallpapers"
+if [[ -d "$ROOT/wallpapers" ]]; then
+    WALLPAPER_DIR="$DATA_HOME/deyra-shell/wallpapers" python3 "$ROOT/scripts/deyra-wallpapers" seed "$ROOT/wallpapers"
+fi
 progress_mark 79 "Copying wallpapers"
 
 if [[ -e "$LOCAL_BIN/deyra-core" ]]; then
@@ -388,6 +397,9 @@ if ! bash "$ROOT/scripts/deyra-apply-stationary-wallpaper"; then
     echo "Warning: stationary wallpaper could not be enabled; existing config preserved." >&2
 fi
 
+elif [[ "$COMPOSITOR" == mango ]]; then
+    bash "$ROOT/scripts/deyra-install-mango" --default
+    progress_mark 91 "Preparing MangoWM session (experimental)"
 else
     bash "$ROOT/scripts/deyra-install-hyprland" "$CONFIG_HOME" "$LOCAL_BIN" "$BACKUP"
     progress_mark 91 "Preparing Hyprland configuration (beta)"
@@ -408,7 +420,7 @@ if ! bash "$ROOT/scripts/deyra-setup-starship"; then
 fi
 progress_mark 95 "Configuring desktop services"
 
-if [[ -s "$STATE_FILE" && ( "$COMPOSITOR" == niri && -n "${NIRI_SOCKET:-}" || "$COMPOSITOR" == hyprland && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ) ]]; then
+if [[ -s "$STATE_FILE" && ( "$COMPOSITOR" == niri && -n "${NIRI_SOCKET:-}" || "$COMPOSITOR" == hyprland && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" || "$COMPOSITOR" == mango && -n "${MANGO_INSTANCE_SIGNATURE:-}" ) ]]; then
     if ! progress_run 98 "Applying wallpaper" "$LOCAL_BIN/deyra-wallpaper" --restore; then
         echo "Warning: saved wallpaper could not be applied. Check awww/swaybg." >&2
     fi

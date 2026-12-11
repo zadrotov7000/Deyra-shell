@@ -130,7 +130,14 @@ case "${1:-pick}" in
     --restore|restore)
         if [[ -r "$state_file" ]]; then
             IFS= read -r saved_image < "$state_file" || true
-            [[ -n "${saved_image:-}" ]] && set_wallpaper "$saved_image" restore
+        fi
+        if [[ ! -r "${saved_image:-}" && -d "$wallpaper_dir" ]]; then
+            saved_image="$(find "$wallpaper_dir" -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) -print -quit)"
+        fi
+        if [[ -n "${saved_image:-}" && -r "$saved_image" ]]; then
+            set_wallpaper "$saved_image" restore
+        else
+            notify "No saved wallpaper or images in the shared wallpaper library."
         fi
         exit 0
         ;;
