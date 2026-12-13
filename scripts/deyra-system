@@ -175,11 +175,7 @@ def kdl_mask(text):
 
 def keyboard_block(text):
     masked = kdl_mask(text)
-    if re.search(r'(?m)^\s*include\b', masked) or "/-" in masked:
-        # Slash-dash comments are common in stock binds, but cannot be safely
-        # interpreted inside the input section by this focused editor.
-        if re.search(r'(?m)^\s*include\b', masked):
-            raise ValueError("Included Niri configs need manual keyboard editing.")
+    # Allow unrelated includes, while validating the complete candidate below.
     start, end = 0, len(text)
     for name in ("input", "keyboard", "xkb"):
         matches = list(re.finditer(r'(?m)^[ \t]*' + name + r'[ \t]*\{', masked[start:end]))
@@ -194,7 +190,7 @@ def keyboard_block(text):
         if depth:
             raise ValueError("Unclosed Niri keyboard block.")
         start, end = opening + 1, pos - 1
-    if "/-" in masked[start:end] or "{" in masked[start:end] or re.search(r'(?m)^[ \t]*file\b', masked[start:end]):
+    if "/-" in masked[start:end] or "{" in masked[start:end] or re.search(r'(?m)^[ \t]*(?:file|include)\b', masked[start:end]):
         raise ValueError("Custom XKB file or complex keyboard config needs manual editing.")
     return start, end
 
