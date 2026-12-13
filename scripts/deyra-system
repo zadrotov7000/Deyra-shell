@@ -158,8 +158,138 @@ def status():
                       "profiles": choices, "battery": battery(),
                       "profileInstalled": bool(shutil.which("powerprofilesctl"))}))
 
+
+def keyboard_config():
+    if not os.environ.get("NIRI_SOCKET") or not shutil.which("niri"):
+        raise ValueError("Keyboard settings currently support an active Niri session.")
+    path = Path(os.environ.get("NIRI_CONFIG") or
+                Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "niri/config.kdl")
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Expected a regular Niri config file.")
+    return path
+
+def kdl_mask(text):
+    # Keep offsets and newlines, hide comments and quoted strings for structural matching.
+    return re.sub(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"', 
+                  lambda m: re.sub(r"[^\n]", " ", m.group()), text)
+
+def keyboard_block(text):
+    masked = kdl_mask(text)
+    if re.search(r'(?m)^\s*include\b', masked) or "/-" in masked:
+        # Slash-dash comments are common in stock binds, but cannot be safely
+        # interpreted inside the input section by this focused editor.
+        if re.search(r'(?m)^\s*include\b', masked):
+            raise ValueError("Included Niri configs need manual keyboard editing.")
+    start, end = 0, len(text)
+    for name in ("input", "keyboard", "xkb"):
+        matches = list(re.finditer(r'(?m)^[ \t]*' + name + r'[ \t]*\{', masked[start:end]))
+        if len(matches) != 1:
+            raise ValueError("Expected one standard Niri input/keyboard/xkb block.")
+        opening = start + matches[0].end() - 1
+        depth = 1
+        pos = opening + 1
+        while pos < end and depth:
+            depth += (masked[pos] == "{") - (masked[pos] == "}")
+            pos += 1
+        if depth:
+            raise ValueError("Unclosed Niri keyboard block.")
+        start, end = opening + 1, pos - 1
+    if "/-" in masked[start:end] or "{" in masked[start:end] or re.search(r'(?m)^[ \t]*file\b', masked[start:end]):
+        raise ValueError("Custom XKB file or complex keyboard config needs manual editing.")
+    return start, end
+
+def keyboard_values(text):
+    start, end = keyboard_block(text)
+    body = text[start:end]
+    masked = kdl_mask(body)
+    values = {}
+    spans = {}
+    for key in ("layout", "variant", "options"):
+        matches = list(re.finditer(r'(?m)^[ \t]*' + key + r'\b', masked))
+        if len(matches) > 1:
+            raise ValueError("Duplicate XKB setting: " + key)
+        if matches:
+            match = matches[0]
+            line_end = body.find("\n", match.end())
+            if line_end < 0:
+                line_end = len(body)
+            value = re.fullmatch(r'[ \t]*"([a-zA-Z0-9_,:+.-]*)"[ \t]*;?[ \t]*(?://[^\n]*)?', body[match.end():line_end])
+            if not value:
+                raise ValueError("Unsupported XKB setting: " + key)
+            values[key] = value.group(1)
+            spans[key] = (match.start(), line_end)
+    return start, end, values, spans
+
+def keyboard_state():
+    path = keyboard_config()
+    _, _, values, _ = keyboard_values(path.read_text())
+    layouts = values.get("layout")
+    if not layouts:
+        status = run("localectl", "status") or ""
+        match = re.search(r"(?m)^\s*X11 Layout:\s*([a-z0-9_,]+)", status)
+        layouts = match.group(1) if match else "us"
+    return {"layouts": layouts, "options": values.get("options", ""), "variant": values.get("variant", "")}
+
+def keyboard_apply(layouts):
+    codes = layouts.split(",")
+    if not 1 <= len(codes) <= 4 or len(set(codes)) != len(codes) or any(not re.fullmatch(r"[a-z0-9_]{2,12}", c) for c in codes):
+        raise ValueError("Choose 1 to 4 distinct XKB layout codes, separated by commas.")
+    # XKB's layout registry also catches misspelled codes before touching config.
+    registry = Path("/usr/share/X11/xkb/rules/evdev.lst")
+    if not registry.is_file():
+        raise ValueError("XKB layout registry unavailable.")
+    section = ""
+    available = set()
+    for line in registry.read_text().splitlines():
+        if line.startswith("!"):
+            section = line[1:].strip()
+        elif section == "layout" and line.strip():
+            available.add(line.split()[0])
+    if not set(codes) <= available:
+        raise ValueError("Unknown XKB layout code.")
+    path = keyboard_config()
+    original = path.read_text()
+    start, end, values, spans = keyboard_values(original)
+    old = keyboard_state()["layouts"].split(",")
+    variants = values.get("variant", "").split(",")
+    mapped = dict(zip(old, variants))
+    new_variants = ",".join(mapped.get(code, "") for code in codes).rstrip(",")
+    options = [v for v in values.get("options", "").split(",") if v]
+    if len(codes) > 1 and not any(v.startswith("grp:") for v in options):
+        options.append("grp:alt_shift_toggle")
+    settings = {"layout": layouts, "variant": new_variants, "options": ",".join(options)}
+    body = original[start:end]
+    for key, (a, b) in sorted(spans.items(), key=lambda item: item[1][0], reverse=True):
+        body = body[:a] + '            ' + key + ' "' + settings.pop(key) + '"' + body[b:]
+    insertion = "".join('            ' + key + ' "' + val + '"\n' for key, val in settings.items() if val)
+    candidate_text = original[:start] + "\n" + insertion + body.lstrip("\n") + original[end:]
+    if candidate_text == original:
+        return
+    fd, filename = tempfile.mkstemp(dir=path.parent, prefix=".deyra-keyboard-", suffix=".kdl")
+    candidate = Path(filename)
+    try:
+        with os.fdopen(fd, "w") as out:
+            out.write(candidate_text)
+        run("niri", "validate", "--config", str(candidate), required=True, timeout=15)
+        if path.read_text() != original:
+            raise ValueError("Niri config changed during editing; retry.")
+        backup = path.with_name(path.name + ".keyboard-backup-" + str(candidate.name).split("-")[-1])
+        shutil.copy2(path, backup)
+        shutil.copymode(path, candidate)
+        os.replace(candidate, path)
+    finally:
+        candidate.unlink(missing_ok=True)
+
+
 def main():
     args = sys.argv[1:]
+    if args == ["keyboard"]:
+        print(json.dumps(keyboard_state()))
+        return
+    if len(args) == 2 and args[0] == "keyboard-apply":
+        keyboard_apply(args[1])
+        print("Keyboard layouts saved.")
+        return
     if args == ["status"]:
         status()
         return
