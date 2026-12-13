@@ -20,6 +20,7 @@ if ! pkg-config --exists gtk4-layer-shell-0; then
 fi
 
 echo "Building the native Rust wallpaper gallery (single build job)..."
+CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback \
 CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}" \
 CARGO_TARGET_DIR="$TARGET_DIR" \
 cargo build --release --manifest-path "$ROOT/wallpaper-gallery/Cargo.toml"
