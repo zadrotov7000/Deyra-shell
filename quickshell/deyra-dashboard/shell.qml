@@ -730,6 +730,129 @@ PanelWindow {
         }
     }
 
+    property string keyboardLayouts: ""
+    property string keyboardStatus: ""
+    property bool keyboardReady: false
+    property string keyboardPending: ""
+    readonly property bool keyboardSupported: !!Quickshell.env("NIRI_SOCKET")
+
+    Process {
+        id: keyboardRead
+        command: [root.systemHelper, "keyboard"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const state = JSON.parse(text);
+                    root.keyboardLayouts = state.layouts;
+                    keyboardField.text = state.layouts;
+                    root.keyboardReady = true;
+                    root.keyboardStatus = "Choose up to four layouts. Alt+Shift is enabled if no switch shortcut is set.";
+                } catch (e) {
+                    root.keyboardReady = false;
+                    root.keyboardStatus = "Could not read keyboard settings.";
+                }
+            }
+        }
+        stderr: StdioCollector { onStreamFinished: if (text.trim().length) root.keyboardStatus = text.trim() }
+        onExited: function(code, status) {
+            if (code !== 0) root.keyboardReady = false;
+        }
+    }
+
+    Process {
+        id: keyboardSave
+        command: [root.systemHelper, "keyboard-apply", root.keyboardPending]
+        stderr: StdioCollector { onStreamFinished: if (text.trim().length) root.keyboardStatus = text.trim() }
+        onExited: function(code, status) {
+            if (code === 0) {
+                root.keyboardLayouts = root.keyboardPending;
+                root.keyboardStatus = "Saved. Niri reloads the keyboard configuration automatically.";
+            } else if (root.keyboardStatus === "Applying…") {
+                root.keyboardStatus = "Could not save keyboard layouts.";
+            }
+        }
+    }
+
+    DeyraDialog {
+        id: keyboardDialog
+        title: "Keyboard layouts"
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Close
+        onOpened: {
+            root.keyboardReady = false;
+            root.keyboardStatus = "Reading keyboard settings…";
+            if (!keyboardRead.running && !keyboardSave.running) keyboardRead.running = true;
+        }
+        contentItem: ColumnLayout {
+            implicitWidth: 350
+            spacing: 8
+            Text {
+                Layout.fillWidth: true
+                text: "Typing languages · select to add or remove"
+                color: root.fg
+                font.family: "Manrope"
+                wrapMode: Text.Wrap
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2
+                Repeater {
+                    model: [{code:"us", label:"English (US)"}, {code:"ru", label:"Русский"},
+                            {code:"ua", label:"Українська"}, {code:"dk", label:"Dansk"},
+                            {code:"gb", label:"English (UK)"}, {code:"de", label:"Deutsch"},
+                            {code:"pl", label:"Polski"}, {code:"fr", label:"Français"},
+                            {code:"es", label:"Español"}, {code:"se", label:"Svenska"}]
+                    delegate: DeyraButton {
+                        id: languageButton
+                        required property var modelData
+                        Layout.fillWidth: true
+                        readonly property bool chosen: keyboardField.text.split(",").map(s => s.trim()).includes(modelData.code)
+                        text: (chosen ? "✓  " : "+  ") + modelData.label
+                        enabled: root.keyboardReady && !keyboardRead.running && !keyboardSave.running
+                        onClicked: {
+                            let codes = keyboardField.text.split(",").map(s => s.trim()).filter(s => s.length);
+                            if (chosen) codes = codes.filter(s => s !== modelData.code);
+                            else if (codes.length < 4) codes.push(modelData.code);
+                            else { root.keyboardStatus = "Maximum four layouts."; return; }
+                            keyboardField.text = codes.join(",");
+                        }
+                    }
+                }
+            }
+            TextField {
+                id: keyboardField
+                Layout.fillWidth: true
+                enabled: root.keyboardReady && !keyboardSave.running
+                placeholderText: "us,ru,ua,dk"
+                color: root.fg
+                placeholderTextColor: root.muted
+                font.family: "JetBrains Mono"
+                selectByMouse: true
+                background: Rectangle { radius: 8; color: root.bg; border.color: Qt.alpha(root.accent, 0.4) }
+            }
+            DeyraButton {
+                Layout.fillWidth: true
+                text: keyboardSave.running ? "Applying…" : "Apply keyboard layouts"
+                enabled: root.keyboardReady && !keyboardRead.running && !keyboardSave.running && keyboardField.text.trim().length > 0
+                onClicked: {
+                    root.keyboardPending = keyboardField.text.split(",").map(s => s.trim()).join(",");
+                    root.keyboardStatus = "Applying…";
+                    keyboardSave.running = true;
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                text: root.keyboardStatus
+                textFormat: Text.PlainText
+                color: root.muted
+                font.family: "Manrope"
+                font.pixelSize: 11
+                wrapMode: Text.Wrap
+            }
+        }
+    }
+
     Process {
         id: barRead
         command: [Quickshell.env("HOME") + "/.local/bin/deyra-bar-settings", "list"]
@@ -1705,6 +1828,13 @@ PanelWindow {
                             width: Math.max(0, systemControlsScroll.width - 8)
                             spacing: 8
                             Text { font.family: "Space Grotesk"; text: "QUICK CONTROLS"; color: root.accent; font.bold: true; font.pixelSize: 13 }
+                            DeyraButton {
+                                Layout.fillWidth: true
+                                implicitHeight: 36
+                                text: root.keyboardSupported ? "Keyboard layouts" + (root.keyboardLayouts.length ? " · " + root.keyboardLayouts : "") : "Keyboard layouts · Niri only"
+                                enabled: root.keyboardSupported && !keyboardRead.running && !keyboardSave.running
+                                onClicked: keyboardDialog.open()
+                            }
                             DeyraButton {
                                 Layout.fillWidth: true
                                 implicitHeight: 36
